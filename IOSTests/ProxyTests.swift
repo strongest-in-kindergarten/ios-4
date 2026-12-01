@@ -143,6 +143,7 @@ final class ProxyTests: XCTestCase {
     func testLivePublicSourceThroughFullScanner() async throws {
         // Live-network integration test, not a deterministic unit test or a
         // benchmark. It uses the real gates and only 50 candidates for CI.
+        guard ProcessInfo.processInfo.environment["RAYFINDER_LIVE_IOS_TEST"] == "1" else { throw XCTSkip("Opt-in live public proxy integration") }
         var settings = Settings(); settings.sources = [Defaults.sources[0]]; settings.testCount = 50; settings.maxResults = 10
         let suite = "app.rayfinder.live-test.\(UUID().uuidString)"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
@@ -166,6 +167,29 @@ final class ProxyTests: XCTestCase {
             XCTAssertTrue(report.results.allSatisfy { $0.passed && $0.speedKbps >= Double(settings.minSpeedKbps) && $0.sitesOk.count >= settings.minSitesOk })
             XCTAssertGreaterThan(report.results.count, 0, "No public proxy passed all required gates on this runner; inspect scan diagnostics")
         } catch { await engine.stop(); throw error }
+    }
+    func testRawHTTPS204RequiresTrustAndRejectsIllegalBodies() async throws {
+        let core = AppleXray(), port = try XCTUnwrap(CoreAPI.freePorts(core, count: 1).first)
+        var xray = try CoreAPI.proxyConfig(outbounds: [["protocol":"freedom", "settings":["domainStrategy":"UseIP"]]], ports: [port])
+        xray["dns"] = ["hosts":["rayfinder-test.invalid":"127.0.0.1", "wrong-host.invalid":"127.0.0.1"]]
+        _ = try CoreAPI.call(core, method: "runXray", payload: ["xrayJson": try Canonical.stringify(xray)])
+        defer { try? CoreAPI.stop(core) }
+        try await waitForInbound(port)
+        let certURL = try XCTUnwrap(Bundle(for: ProxyTests.self).url(forResource: "test-ca", withExtension: "der"))
+        let anchor = try Data(contentsOf: certURL)
+        func url(_ path: String, host: String = "rayfinder-test.invalid") -> URL { URL(string: "https://\(host):48771/\(path)")! }
+        let events = RawEvents()
+        let untrusted = await RawHTTP204.fetch(url("raw204-clean"), port: port, timeout: 8, diagnostic: events.record, useTLS: true)
+        XCTAssertNil(untrusted, "Production system trust must reject the fixture CA")
+        let wrongHost = await RawHTTP204.fetch(url("raw204-clean", host: "wrong-host.invalid"), port: port, timeout: 8, useTLS: true, testAnchorDER: anchor)
+        XCTAssertNil(wrongHost, "Anchor trust must not disable hostname verification")
+        let clean = await RawHTTP204.fetch(url("raw204-clean"), port: port, timeout: 8, diagnostic: events.record, useTLS: true, testAnchorDER: anchor)
+        XCTAssertEqual(clean?.status, 204, "Raw TLS clean response failed: \(events.recorded)")
+        XCTAssertEqual(clean?.body, Data())
+        let framed = await RawHTTP204.fetch(url("raw204-frame"), port: port, timeout: 8, useTLS: true, testAnchorDER: anchor)
+        XCTAssertNil(framed, "Illegal content-length framing must be rejected")
+        let body = await RawHTTP204.fetch(url("raw204-body"), port: port, timeout: 8, useTLS: true, testAnchorDER: anchor)
+        XCTAssertNil(body, "A delayed illegal body must be detected")
     }
     func testManagedBatchDriverUsesActualAppleCore() async throws {
         let done = expectation(description: "managed core reached origin")

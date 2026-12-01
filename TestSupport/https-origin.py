@@ -5,6 +5,21 @@ import ssl
 
 class Handler(http.server.BaseHTTPRequestHandler):
     def do_GET(self):
+        if self.path.startswith('/raw204-'):
+            import time
+            if self.path == '/raw204-frame':
+                self.connection.sendall(b'HTTP/1.1 204 No Content\r\nContent-Length: 1\r\nConnection: close\r\n\r\nx')
+            else:
+                self.connection.sendall(b'HTTP/1.1 204 No Content\r\nConnection: close\r\n\r\n')
+                if self.path == '/raw204-body':
+                    time.sleep(0.15)
+                    self.connection.sendall(b'x')
+            self.close_connection = True
+            try:
+                self.connection.unwrap()  # sends TLS close-notify, not bare TCP EOF
+            except (OSError, ssl.SSLError):
+                pass
+            return
         if self.path != '/secure-proof':
             self.send_error(404)
             return

@@ -48,7 +48,8 @@ internal enum RawHTTP204 {
         }
     }
     static func fetch(_ url: URL, port: Int, timeout: TimeInterval, diagnostic: ((Event) -> Void)? = nil,
-                      workQueue: DispatchQueue = .global(qos: .utility)) async -> TrafficResponse? {
+                      workQueue: DispatchQueue = .global(qos: .utility), useTLS: Bool = false,
+                      testAnchorDER: Data? = nil) async -> TrafficResponse? {
         guard timeout.isFinite, timeout > 0, timeout < 31_536_000 else { return nil }
         // Start the budget before dispatching: a starved queue must not extend it.
         let end = ProcessInfo.processInfo.systemUptime + timeout
@@ -58,22 +59,23 @@ internal enum RawHTTP204 {
             await withCheckedContinuation { continuation in
                 pending.start(continuation, deadline: deadline)
                 workQueue.async {
-                    let response = run(url, proxyPort: port, end: end, flag: flag, diagnostic: diagnostic)
+                    let response = run(url, proxyPort: port, end: end, flag: flag, diagnostic: diagnostic, useTLS: useTLS, testAnchorDER: testAnchorDER)
                     pending.finish(response)
                 }
             }
         }, onCancel: { pending.finish(nil) })
     }
-    private static func run(_ url: URL, proxyPort: Int, end: TimeInterval, flag: Cancellation, diagnostic: ((Event) -> Void)?) -> TrafficResponse? {
+    private static func run(_ url: URL, proxyPort: Int, end: TimeInterval, flag: Cancellation, diagnostic: ((Event) -> Void)?, useTLS: Bool, testAnchorDER: Data?) -> TrafficResponse? {
         var event: Event = .transportOrProtocolFailure("worker-start-or-input")
         defer { diagnostic?(event) }
         guard !flag.cancelled, ProcessInfo.processInfo.systemUptime < end else { return nil }
         guard let components = URLComponents(url: url, resolvingAgainstBaseURL: false), let suppliedHost = components.host, !suppliedHost.isEmpty else { return nil }
         let host = suppliedHost.hasPrefix("[") && suppliedHost.hasSuffix("]") ? String(suppliedHost.dropFirst().dropLast()) : suppliedHost
+        let targetPort = components.port ?? (useTLS ? 443 : 80)
         guard !host.isEmpty, host.utf8.allSatisfy({ (48...57).contains($0) || (65...90).contains($0) || (97...122).contains($0) || [45,46,58].contains($0) }),
-              (1...65535).contains(components.port ?? 80) else { return nil }
+              (1...65535).contains(targetPort) else { return nil }
         let formattedHost = host.contains(":") ? "[\(host)]" : host
-        let authority = "\(formattedHost):\(components.port ?? 80)"
+        let authority = "\(formattedHost):\(targetPort)"
         let path = (components.percentEncodedPath.isEmpty ? "/" : components.percentEncodedPath) + (components.percentEncodedQuery.map { "?" + $0 } ?? "")
         guard path.utf8.count <= 8192, path.utf8.allSatisfy({ (33...126).contains($0) }) else { return nil }
         #if canImport(Darwin)
@@ -149,13 +151,30 @@ internal enum RawHTTP204 {
               let header = String(data: reply[..<split.lowerBound], encoding: .isoLatin1),
               let first = header.components(separatedBy: "\r\n").first,
               first.hasPrefix("HTTP/1.1 200 ") || first.hasPrefix("HTTP/1.0 200 ") else { return nil }
+        // The TLS path is currently exercised only by internal tests. The
+        // public client remains fail-closed until system trust and byte-level
+        // body detection are validated on iOS.
+        #if canImport(Darwin) && canImport(Security)
+        var tls: RawTLSChannel?
+        if useTLS {
+            event = .transportOrProtocolFailure("TLS-handshake-or-trust")
+            guard let channel = RawTLSChannel.open(fd: fd, hostname: host, ready: ready, testAnchorDER: testAnchorDER) else { return nil }
+            tls = channel
+        }
+        func sendTarget(_ data: String) -> Bool { tls?.write(data) ?? sendAll(data) }
+        func receiveTarget() -> Data? { if let tls { return tls.read() }; return receive() }
+        #else
+        guard !useTLS else { return nil }
+        func sendTarget(_ data: String) -> Bool { sendAll(data) }
+        func receiveTarget() -> Data? { receive() }
+        #endif
         let start = ProcessInfo.processInfo.systemUptime
         event = .transportOrProtocolFailure("send-target-request")
-        guard sendAll("GET \(path) HTTP/1.1\r\nHost: \(authority)\r\nUser-Agent: Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/124 Mobile Safari/537.36\r\nAccept-Encoding: identity\r\nConnection: close\r\n\r\n") else { return nil }
+        guard sendTarget("GET \(path) HTTP/1.1\r\nHost: \(authority)\r\nUser-Agent: Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/124 Mobile Safari/537.36\r\nAccept-Encoding: identity\r\nConnection: close\r\n\r\n") else { return nil }
         reply.removeAll(keepingCapacity: true)
         event = .transportOrProtocolFailure("read-target-headers")
         while reply.range(of: separator) == nil {
-            guard reply.count < 16384, let chunk = receive(), !chunk.isEmpty else { return nil }; reply.append(chunk)
+            guard reply.count < 16384, let chunk = receiveTarget(), !chunk.isEmpty else { return nil }; reply.append(chunk)
         }
         event = .transportOrProtocolFailure("parse-target-headers")
         guard let endHeader = reply.range(of: separator),
@@ -171,7 +190,7 @@ internal enum RawHTTP204 {
         if endHeader.upperBound != reply.endIndex { event = .unexpectedBody; return nil }
         // Require EOF, not merely the absence of bytes in the first packet.
         event = .transportOrProtocolFailure("read-target-EOF")
-        guard let tail = receive(), !flag.cancelled else { return nil }
+        guard let tail = receiveTarget(), !flag.cancelled else { return nil }
         if !tail.isEmpty { event = .unexpectedBody; return nil }
         event = .accepted
         return TrafficResponse(status: 204, body: Data(), bodySeconds: max(0, ProcessInfo.processInfo.systemUptime - start))
