@@ -134,5 +134,39 @@ s=HTTPServer(('127.0.0.1',0),H); print(s.server_port,flush=True); s.handle_reque
         await engine.stop()
     }
 
+    func testParsedVLESSOverRealCoreToSeparateLocalVLESSServer() async throws {
+        guard let path = ProcessInfo.processInfo.environment["RAYFINDER_LIBXRAY_PATH"] else { throw XCTSkip("Real Linux libXray not configured") }
+        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        let ready = FileManager.default.temporaryDirectory.appendingPathComponent("rayfinder-vless-\(UUID().uuidString)")
+        let server = Process(); server.executableURL = URL(fileURLWithPath: "/usr/bin/python3")
+        server.arguments = [root.appendingPathComponent("TestSupport/vless-origin.py").path, path, ready.path]
+        server.standardOutput = FileHandle.nullDevice; server.standardError = FileHandle.nullDevice
+        try server.run(); defer { if server.isRunning { _ = kill(server.processIdentifier, SIGKILL); server.waitUntilExit() }; try? FileManager.default.removeItem(at: ready) }
+        let start = Date().addingTimeInterval(10)
+        while !FileManager.default.fileExists(atPath: ready.path), server.isRunning, Date() < start { try await Task.sleep(nanoseconds: 20_000_000) }
+        let text = try String(contentsOf: ready, encoding: .utf8)
+        let numbers = text.split(separator: " ").compactMap { Int($0) }
+        XCTAssertEqual(numbers.count, 2); guard numbers.count == 2 else { return }
+        let source = "vless://19ecb104-4cd6-4df9-ac4c-48839bda7aa6@127.0.0.1:\(numbers[0])?encryption=none"
+        var settings = Settings(); settings.blockPrivate = false; settings.useBlocklist = false; settings.allowUnencrypted = true
+        let config = try XCTUnwrap(Parser.parse(source, settings: settings))
+        let candidate = try EndpointSafety.pin(config, addresses: ["127.0.0.1"], settings: settings, blocklist: nil)
+        let engine = ManagedXray(core: try SharedCore(path))
+        let ports = try await engine.start([candidate], deadline: Date().addingTimeInterval(8))
+        let fd = socket(AF_INET, Int32(SOCK_STREAM.rawValue), 0)
+        guard fd >= 0 else { await engine.stop(); throw CoreError.message("fixture socket failed") }
+        var address = sockaddr_in(); address.sin_family = sa_family_t(AF_INET); address.sin_port = UInt16(ports[0]).bigEndian
+        address.sin_addr = in_addr(s_addr: UInt32(INADDR_LOOPBACK).bigEndian)
+        let connected = withUnsafePointer(to: &address) { $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { connect(fd, $0, socklen_t(MemoryLayout<sockaddr_in>.size)) } }
+        XCTAssertEqual(connected, 0)
+        var timeout = timeval(tv_sec: 5, tv_usec: 0); _ = setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &timeout, socklen_t(MemoryLayout<timeval>.size))
+        let request = "GET http://127.0.0.1:\(numbers[1])/proof HTTP/1.1\r\nHost: 127.0.0.1:\(numbers[1])\r\nConnection: close\r\n\r\n"
+        XCTAssertEqual(request.withCString { send(fd, $0, strlen($0), Int32(MSG_NOSIGNAL)) }, request.utf8.count)
+        var bytes = [UInt8](repeating: 0, count: 1024), response = Data()
+        while true { let n = recv(fd, &bytes, bytes.count, 0); if n <= 0 { break }; response.append(contentsOf: bytes.prefix(n)) }
+        close(fd); await engine.stop()
+        XCTAssertTrue(String(decoding: response, as: UTF8.self).contains("VLESS_LOOPBACK_PROOF"))
+    }
+
 }
 #endif
