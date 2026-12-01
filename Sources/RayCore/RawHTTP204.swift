@@ -151,9 +151,8 @@ internal enum RawHTTP204 {
               let header = String(data: reply[..<split.lowerBound], encoding: .isoLatin1),
               let first = header.components(separatedBy: "\r\n").first,
               first.hasPrefix("HTTP/1.1 200 ") || first.hasPrefix("HTTP/1.0 200 ") else { return nil }
-        // The TLS path is currently exercised only by internal tests. The
-        // public client remains fail-closed until system trust and byte-level
-        // body detection are validated on iOS.
+        // Raw TLS preserves malformed 204 bytes while retaining hostname-aware
+        // system trust. Test anchors are internal and never set by the app.
         #if canImport(Darwin) && canImport(Security)
         var tls: RawTLSChannel?
         if useTLS {

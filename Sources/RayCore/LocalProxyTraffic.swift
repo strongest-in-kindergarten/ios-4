@@ -26,9 +26,9 @@ public struct LocalProxyTraffic: TrafficClient {
             // libXray's HTTP proxy normalizes 204 responses and erases illegal
             // bodies. CONNECT tunnelling preserves the target's response bytes.
             if address.scheme?.lowercased() == "http" { return await RawHTTP204.fetch(address, port: port, timeout: duration, diagnostic: rawDiagnostic) }
-            // NSURLSession also hides 204 bodies after TLS; until a raw TLS
-            // tunnel is implemented, the optional stability gate fails closed.
-            return nil
+            // Decrypt bytes inside the CONNECT tunnel with normal hostname-aware
+            // system certificate validation. Unsupported platforms fail closed.
+            return await RawHTTP204.fetch(address, port: port, timeout: duration, diagnostic: rawDiagnostic, useTLS: true)
         }
         #if canImport(FoundationNetworking)
         // Linux FoundationNetworking did not honor connectionProxyDictionary in

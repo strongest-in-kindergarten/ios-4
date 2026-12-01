@@ -191,6 +191,19 @@ final class ProxyTests: XCTestCase {
         let body = await RawHTTP204.fetch(url("raw204-body"), port: port, timeout: 8, useTLS: true, testAnchorDER: anchor)
         XCTAssertNil(body, "A delayed illegal body must be detected")
     }
+    func testProductionHTTPS204UsesSystemTrustThroughActualXray() async throws {
+        let core = AppleXray(), port = try XCTUnwrap(CoreAPI.freePorts(core, count: 1).first)
+        let xray = try CoreAPI.proxyConfig(outbounds: [["protocol":"freedom"]], ports: [port])
+        _ = try CoreAPI.call(core, method: "runXray", payload: ["xrayJson": try Canonical.stringify(xray)])
+        defer { try? CoreAPI.stop(core) }
+        try await waitForInbound(port)
+        let events = RawEvents()
+        let traffic = LocalProxyTraffic(port: port, deadline: Date().addingTimeInterval(12), rawDiagnostic: events.record)
+        let response = await traffic.fetch(Verification.httpsRecheck, limit: 1, timeout: 10)
+        XCTAssertEqual(response?.status, 204, "Production TLS 204 failed: \(events.recorded)")
+        XCTAssertEqual(response?.body, Data())
+        XCTAssertTrue(events.recorded.contains(.accepted))
+    }
     func testManagedBatchDriverUsesActualAppleCore() async throws {
         let done = expectation(description: "managed core reached origin")
         let body = "MANAGED_APPLE_CORE_OK"

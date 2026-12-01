@@ -95,9 +95,6 @@ private struct FinderView: View {
                         Button { model.start() } label: { Label("Start scan", systemImage: "play.fill") }
                         Text(model.message).font(.caption).foregroundStyle(.secondary)
                     }
-                    if model.state.settings.requireStability {
-                        Text("The optional HTTPS stability check is not implemented yet; when enabled it rejects every candidate.").font(.caption).foregroundStyle(.orange)
-                    }
                 }
                 Section {
                     if model.state.results.isEmpty {

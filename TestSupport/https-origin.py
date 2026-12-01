@@ -15,6 +15,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     time.sleep(0.15)
                     self.connection.sendall(b'x')
             self.close_connection = True
+            self.connection.settimeout(0.3)
             try:
                 self.connection.unwrap()  # sends TLS close-notify, not bare TCP EOF
             except (OSError, ssl.SSLError):
