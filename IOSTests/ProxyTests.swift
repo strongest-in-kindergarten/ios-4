@@ -140,6 +140,33 @@ final class ProxyTests: XCTestCase {
         XCTAssertNil(result)
         XCTAssertLessThan(ProcessInfo.processInfo.systemUptime - start, 2, "Blocked work queue delayed cancellation")
     }
+    func testLivePublicSourceThroughFullScanner() async throws {
+        // Live-network integration test, not a deterministic unit test or a
+        // benchmark. It uses the real gates and only 50 candidates for CI.
+        var settings = Settings(); settings.sources = [Defaults.sources[0]]; settings.testCount = 50; settings.maxResults = 10
+        let suite = "app.rayfinder.live-test.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let store = StateStore(defaults: defaults), initial: AppState = {
+            var value = AppState(); value.settings = settings; return value
+        }()
+        let ledger = ScanLedger(state: initial, store: store)
+        try ledger.beginScan()
+        let deadline = Date().addingTimeInterval(150)
+        let input = try await ScanInputLoader.load(settings: settings, cachedBlocklist: nil, deadline: deadline, progress: ledger)
+        if let text = input.refreshedBlocklist, let at = input.refreshedAt { try ledger.refreshedBlocklist(text, at: at) }
+        let engine = ManagedXray(core: AppleXray())
+        do {
+            let report = try await ScanPipeline.run(candidates: input.candidates, settings: settings, blocklist: input.blocklist, seen: [], failed: [:], network: engine, driver: engine, control: ProbeControl(), progress: ledger, deadline: deadline)
+            await engine.stop()
+            NSLog("Public proxy integration: %@", ledger.snapshot().state.lastReport)
+            XCTAssertEqual(report.preparation.shortlisted, 50)
+            XCTAssertFalse(report.probe.probedIDs.isEmpty)
+            XCTAssertEqual(Set(store.load().state.probedIds), Set(report.probe.probedIDs))
+            XCTAssertTrue(report.results.allSatisfy { $0.passed && $0.speedKbps >= Double(settings.minSpeedKbps) && $0.sitesOk.count >= settings.minSitesOk })
+            XCTAssertGreaterThan(report.results.count, 0, "No public proxy passed all required gates on this runner; inspect scan diagnostics")
+        } catch { await engine.stop(); throw error }
+    }
     func testManagedBatchDriverUsesActualAppleCore() async throws {
         let done = expectation(description: "managed core reached origin")
         let body = "MANAGED_APPLE_CORE_OK"
