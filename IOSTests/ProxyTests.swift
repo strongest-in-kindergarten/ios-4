@@ -9,12 +9,13 @@ import RayCore
 private final class LocalServer {
     let fd: Int32, port: Int
     private let response: Data
+    private let delayBody: Bool
     private let lock = NSLock()
     private var _request = "", _error = ""
     var request: String { lock.lock(); defer { lock.unlock() }; return _request }
     var error: String { lock.lock(); defer { lock.unlock() }; return _error }
-    init(response: String) throws {
-        self.response = Data(response.utf8)
+    init(response: String, delayBody: Bool = false) throws {
+        self.response = Data(response.utf8); self.delayBody = delayBody
         let fd = socket(AF_INET, SOCK_STREAM, 0)
         guard fd >= 0 else { throw CoreError.message("socket failed") }
         var address = sockaddr_in(); address.sin_len = UInt8(MemoryLayout<sockaddr_in>.size); address.sin_family = sa_family_t(AF_INET)
@@ -47,13 +48,23 @@ private final class LocalServer {
             }
             guard received.range(of: Data("\r\n\r\n".utf8)) != nil else { record(error: "headers too large"); return }
             lock.lock(); _request = String(decoding: received, as: UTF8.self); lock.unlock()
-            let sent = response.withUnsafeBytes { raw -> Int in
-                guard let base = raw.baseAddress else { return 0 }; var index = 0
-                while index < raw.count {
-                    let n = send(client, base.advanced(by: index), raw.count - index, 0)
-                    if n < 0 && errno == EINTR { continue }; if n <= 0 { break }; index += n
+            func sendData(_ data: Data) -> Int {
+                data.withUnsafeBytes { raw -> Int in
+                    guard let base = raw.baseAddress else { return 0 }; var index = 0
+                    while index < raw.count {
+                        let n = send(client, base.advanced(by: index), raw.count - index, 0)
+                        if n < 0 && errno == EINTR { continue }; if n <= 0 { break }; index += n
+                    }
+                    return index
                 }
-                return index
+            }
+            var sent = 0
+            if delayBody, let boundary = response.range(of: Data("\r\n\r\n".utf8)) {
+                sent += sendData(Data(response[..<boundary.upperBound]))
+                usleep(150_000) // Ensure the illegal body arrives after the headers.
+                sent += sendData(Data(response[boundary.upperBound...]))
+            } else {
+                sent = sendData(response)
             }
             if sent != response.count { record(error: "short response: \(sent)/\(response.count)") }
         }
@@ -182,12 +193,14 @@ final class ProxyTests: XCTestCase {
         let client = LocalProxyTraffic(port: port, deadline: Date().addingTimeInterval(10))
         let response = await client.fetch("http://rayfinder-test.invalid:\(origin.port)/malformed", limit: 1, timeout: 8)
         await fulfillment(of: [done], timeout: 10)
+        XCTAssertTrue(origin.request.contains("/malformed"), "Origin did not receive malformed request: \(origin.error)")
+        XCTAssertEqual(origin.error, "", "Origin did not send the malformed response")
         XCTAssertNil(response, "A 204 explicitly carrying a body must never pass")
     }
-    private func checkRaw204(_ responseText: String, shouldPass: Bool) async throws {
+    private func checkRaw204(_ responseText: String, shouldPass: Bool, delayBody: Bool = false) async throws {
         let core = AppleXray(), port = try XCTUnwrap(CoreAPI.freePorts(core, count: 1).first)
         let done = expectation(description: "raw 204 origin reached")
-        let origin = try LocalServer(response: responseText); origin.start(done: done)
+        let origin = try LocalServer(response: responseText, delayBody: delayBody); origin.start(done: done)
         var config = try CoreAPI.proxyConfig(outbounds: [["protocol":"freedom", "settings":["domainStrategy":"UseIP"]]], ports: [port])
         config["dns"] = ["hosts":["rayfinder-test.invalid":"127.0.0.1"]]
         _ = try CoreAPI.call(core, method: "runXray", payload: ["xrayJson": try Canonical.stringify(config)])
@@ -196,6 +209,8 @@ final class ProxyTests: XCTestCase {
         let client = LocalProxyTraffic(port: port, deadline: Date().addingTimeInterval(10))
         let response = await client.fetch("http://rayfinder-test.invalid:\(origin.port)/proof204", limit: 1, timeout: 8)
         await fulfillment(of: [done], timeout: 10)
+        XCTAssertTrue(origin.request.contains("/proof204"), "Origin did not receive raw request: \(origin.error)")
+        XCTAssertEqual(origin.error, "", "Origin did not send the raw response")
         if shouldPass { XCTAssertEqual(response?.status, 204); XCTAssertTrue(response?.body.isEmpty == true) }
         else { XCTAssertNil(response) }
     }
@@ -203,7 +218,7 @@ final class ProxyTests: XCTestCase {
         try await checkRaw204("HTTP/1.1 204 No Content\r\nContent-Length: 0\r\nConnection: close\r\n\r\n", shouldPass: true)
     }
     func testProductionTrafficRejectsUnframed204Body() async throws {
-        try await checkRaw204("HTTP/1.1 204 No Content\r\nConnection: close\r\n\r\nx", shouldPass: false)
+        try await checkRaw204("HTTP/1.1 204 No Content\r\nConnection: close\r\n\r\nx", shouldPass: false, delayBody: true)
     }
     func testProductionTrafficRejectsUntrustedTLS() async throws {
         let core = AppleXray(), port = try XCTUnwrap(CoreAPI.freePorts(core, count: 1).first)
