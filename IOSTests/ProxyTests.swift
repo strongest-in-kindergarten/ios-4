@@ -294,6 +294,29 @@ final class ProxyTests: XCTestCase {
         let response = await client.fetch("https://rayfinder-test.invalid:48771/secure-proof", limit: 100, timeout: 8)
         XCTAssertNil(response, "Production client must not trust the test CA")
     }
+    func testProductionHTTPSDownloadsSpeedSampleViaXray() async throws {
+        let core = AppleXray(), port = try XCTUnwrap(CoreAPI.freePorts(core, count: 1).first)
+        try CoreAPI.start(core, outbounds: [["protocol":"freedom"]], ports: [port])
+        defer { try? CoreAPI.stop(core) }
+        try await waitForInbound(port)
+        let client = LocalProxyTraffic(port: port, deadline: Date().addingTimeInterval(10))
+        // Actual reference speed endpoint and timeout, with normal system TLS trust.
+        let response = await client.fetch(Verification.speedURL, limit: 100000, timeout: 8)
+        XCTAssertEqual(response?.status, 200, "Could not get a real system-trusted HTTPS response through Xray")
+        XCTAssertGreaterThanOrEqual(response?.body.count ?? 0, 30000, "No usable speed sample")
+        XCTAssertTrue((response?.bodySeconds ?? 0) > 0)
+    }
+    func testProductionHTTPSUsesConfiguredProxy() async throws {
+        let done = expectation(description: "production client issued CONNECT")
+        let proxy = try LocalServer(response: "HTTP/1.1 502 Bad Gateway\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
+        proxy.start(done: done)
+        let client = LocalProxyTraffic(port: proxy.port, deadline: Date().addingTimeInterval(10))
+        let result = await client.fetch("https://example.com/proxy-proof", limit: 100, timeout: 8)
+        await fulfillment(of: [done], timeout: 10)
+        XCTAssertNil(result)
+        XCTAssertTrue(proxy.request.hasPrefix("CONNECT example.com:443"), "Production HTTPS bypassed proxy or did not reach it: \(proxy.error); \(proxy.request)")
+        XCTAssertEqual(proxy.error, "")
+    }
     func testHTTPSIssuesCONNECTToConfiguredProxy() async throws {
         let done = expectation(description: "proxy received CONNECT")
         let proxy = try LocalServer(response: "HTTP/1.1 502 Bad Gateway\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
