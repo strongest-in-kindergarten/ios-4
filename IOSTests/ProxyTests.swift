@@ -88,9 +88,14 @@ private final class LocalCertificateTrust: NSObject, URLSessionDelegate {
             completionHandler(.performDefaultHandling, nil); return
         }
         let anchors = [certificate] as CFArray
-        guard SecTrustSetAnchorCertificates(trust, anchors) == errSecSuccess,
-              SecTrustSetAnchorCertificatesOnly(trust, true) == errSecSuccess,
-              SecTrustEvaluateWithError(trust, nil) else { completionHandler(.cancelAuthenticationChallenge, nil); return }
+        let setAnchors = SecTrustSetAnchorCertificates(trust, anchors)
+        let anchorsOnly = SecTrustSetAnchorCertificatesOnly(trust, true)
+        var trustError: CFError?
+        let valid = setAnchors == errSecSuccess && anchorsOnly == errSecSuccess && SecTrustEvaluateWithError(trust, &trustError)
+        guard valid else {
+            NSLog("Test fixture TLS trust rejected: anchors=%d, anchorsOnly=%d, error=%@", setAnchors, anchorsOnly, String(describing: trustError))
+            completionHandler(.cancelAuthenticationChallenge, nil); return
+        }
         completionHandler(.useCredential, URLCredential(trust: trust))
     }
 }
@@ -123,21 +128,24 @@ final class ProxyTests: XCTestCase {
         _ = try CoreAPI.call(core, method: "runXray", payload: ["xrayJson": try Canonical.stringify(xray)])
         defer { try? CoreAPI.stop(core) }
         try await waitForInbound(port)
-        let certURL = try XCTUnwrap(Bundle(for: ProxyTests.self).url(forResource: "server-cert", withExtension: "der"))
+        let certURL = try XCTUnwrap(Bundle(for: ProxyTests.self).url(forResource: "test-ca", withExtension: "der"))
         let certificate = try XCTUnwrap(SecCertificateCreateWithData(nil, Data(contentsOf: certURL) as CFData))
         let trust = LocalCertificateTrust(certificate: certificate)
         let options = URLSessionConfiguration.ephemeral; options.timeoutIntervalForRequest = 8
         options.connectionProxyDictionary = ["HTTPSEnable": 1, "HTTPSProxy":"127.0.0.1", "HTTPSPort":port]
         let session = URLSession(configuration: options, delegate: trust, delegateQueue: nil); defer { session.invalidateAndCancel() }
         // This .invalid host can reach the origin only via Xray's DNS override. The
-        // test trusts only the embedded local test certificate and still verifies the host.
+        // test trusts only the embedded local test CA certificate and still verifies the host.
         let url = try XCTUnwrap(URL(string: "https://rayfinder-test.invalid:48771/secure-proof"))
         // Without the fixture anchor the same self-signed TLS server must fail.
         // Successful anchored access below distinguishes certificate failure from
         // a broken proxy and ensures the test doesn't disable trust globally.
         let systemTrust = URLSession(configuration: options); defer { systemTrust.invalidateAndCancel() }
         do { _ = try await systemTrust.data(from: url); XCTFail("Untrusted test certificate was accepted") }
-        catch { /* Expected trust rejection (verified by anchored success below). */ }
+        catch {
+            let code = (error as NSError).code
+            XCTAssertTrue([NSURLErrorServerCertificateUntrusted, NSURLErrorServerCertificateHasUnknownRoot].contains(code), "Expected an untrusted-certificate failure, not: \(error)")
+        }
         let (data, response) = try await session.data(from: url)
         XCTAssertEqual((response as? HTTPURLResponse)?.statusCode, 200)
         XCTAssertEqual(String(decoding: data, as: UTF8.self), "RAYFINDER_LOCAL_TLS_OK")

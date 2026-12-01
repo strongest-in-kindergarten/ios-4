@@ -20,7 +20,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
 
 server = http.server.HTTPServer(('127.0.0.1', 48771), Handler)
 context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
-context.load_cert_chain('TestSupport/server-cert.pem', 'TestSupport/server-key.pem')
+context.load_cert_chain('TestSupport/generated/server-cert.pem', 'TestSupport/generated/server-key.pem')
 server.socket = context.wrap_socket(server.socket, server_side=True)
 print('Test-only TLS origin listening on 127.0.0.1:48771', flush=True)
 server.serve_forever()
