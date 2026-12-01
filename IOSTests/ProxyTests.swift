@@ -150,6 +150,51 @@ final class ProxyTests: XCTestCase {
         XCTAssertEqual((response as? HTTPURLResponse)?.statusCode, 200)
         XCTAssertEqual(String(decoding: data, as: UTF8.self), "RAYFINDER_LOCAL_TLS_OK")
     }
+    func testProductionTrafficClientUsesXrayAndBoundsResponse() async throws {
+        let core = AppleXray(), port = try XCTUnwrap(CoreAPI.freePorts(core, count: 1).first)
+        let done = expectation(description: "production traffic client reached origin")
+        let body = "abcdefghijklmnopqrst"
+        let origin = try LocalServer(response: "HTTP/1.1 200 OK\r\nContent-Length: \(body.utf8.count)\r\nConnection: close\r\n\r\n\(body)")
+        origin.start(done: done)
+        var config = try CoreAPI.proxyConfig(outbounds: [["protocol":"freedom", "settings":["domainStrategy":"UseIP"]]], ports: [port])
+        config["dns"] = ["hosts":["rayfinder-test.invalid":"127.0.0.1"]]
+        _ = try CoreAPI.call(core, method: "runXray", payload: ["xrayJson": try Canonical.stringify(config)])
+        defer { try? CoreAPI.stop(core) }
+        try await waitForInbound(port)
+        let client = LocalProxyTraffic(port: port, deadline: Date().addingTimeInterval(10))
+        let response = await client.fetch("http://rayfinder-test.invalid:\(origin.port)/bounded", limit: 10, timeout: 8)
+        let result = try XCTUnwrap(response)
+        await fulfillment(of: [done], timeout: 10)
+        XCTAssertEqual(result.status, 200); XCTAssertEqual(String(decoding: result.body, as: UTF8.self), "abcdefghij")
+        XCTAssertGreaterThanOrEqual(result.bodySeconds, 0)
+        XCTAssertTrue(origin.request.contains("/bounded"), "Origin did not receive traffic: \(origin.error)")
+    }
+    func testProductionTrafficRejectsFramed204Body() async throws {
+        let core = AppleXray(), port = try XCTUnwrap(CoreAPI.freePorts(core, count: 1).first)
+        let done = expectation(description: "malformed 204 sent")
+        let origin = try LocalServer(response: "HTTP/1.1 204 No Content\r\nContent-Length: 1\r\nConnection: close\r\n\r\nx")
+        origin.start(done: done)
+        var config = try CoreAPI.proxyConfig(outbounds: [["protocol":"freedom", "settings":["domainStrategy":"UseIP"]]], ports: [port])
+        config["dns"] = ["hosts":["rayfinder-test.invalid":"127.0.0.1"]]
+        _ = try CoreAPI.call(core, method: "runXray", payload: ["xrayJson": try Canonical.stringify(config)])
+        defer { try? CoreAPI.stop(core) }
+        try await waitForInbound(port)
+        let client = LocalProxyTraffic(port: port, deadline: Date().addingTimeInterval(10))
+        let response = await client.fetch("http://rayfinder-test.invalid:\(origin.port)/malformed", limit: 1, timeout: 8)
+        await fulfillment(of: [done], timeout: 10)
+        XCTAssertNil(response, "A 204 explicitly carrying a body must never pass")
+    }
+    func testProductionTrafficRejectsUntrustedTLS() async throws {
+        let core = AppleXray(), port = try XCTUnwrap(CoreAPI.freePorts(core, count: 1).first)
+        var config = try CoreAPI.proxyConfig(outbounds: [["protocol":"freedom", "settings":["domainStrategy":"UseIP"]]], ports: [port])
+        config["dns"] = ["hosts":["rayfinder-test.invalid":"127.0.0.1"]]
+        _ = try CoreAPI.call(core, method: "runXray", payload: ["xrayJson": try Canonical.stringify(config)])
+        defer { try? CoreAPI.stop(core) }
+        try await waitForInbound(port)
+        let client = LocalProxyTraffic(port: port, deadline: Date().addingTimeInterval(15))
+        let response = await client.fetch("https://rayfinder-test.invalid:48771/secure-proof", limit: 100, timeout: 8)
+        XCTAssertNil(response, "Production client must not trust the test CA")
+    }
     func testHTTPSIssuesCONNECTToConfiguredProxy() async throws {
         let done = expectation(description: "proxy received CONNECT")
         let proxy = try LocalServer(response: "HTTP/1.1 502 Bad Gateway\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
