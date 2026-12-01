@@ -77,3 +77,12 @@ extension LocalProxyTrafficTests {
         XCTAssertLessThan(ProcessInfo.processInfo.systemUptime - start, 1)
     }
 }
+#if canImport(FoundationNetworking)
+extension LocalProxyTrafficTests {
+    func testLinuxHTTPSFailsClosedRatherThanBypassingProxy() async {
+        let client = LocalProxyTraffic(port: 32123, deadline: Date().addingTimeInterval(5))
+        let response = await client.fetch("https://example.com/", limit: 100, timeout: 2)
+        XCTAssertNil(response, "An unverified Linux URLSession proxy must not silently reach the internet directly")
+    }
+}
+#endif

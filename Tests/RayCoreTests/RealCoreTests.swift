@@ -19,6 +19,14 @@ private final class SharedCore: CoreInvoker {
         return String(cString: response)
     }
 }
+private final class LiveProgress: ScanProgress {
+    private let lock = NSLock()
+    func status(_ message: String, done: Int, total: Int) {}
+    func log(_ message: String) { lock.lock(); print("LIVE:", message); lock.unlock() }
+    func summary(_ text: String) { lock.lock(); print("LIVE SUMMARY:", text); lock.unlock() }
+    func probed(_ ids: [String]) throws {}
+    func verified(_ records: [VerificationRecord]) throws {}
+}
 final class RealCoreTests: XCTestCase {
     func testCoreRoutesToControlledLoopbackOrigin() throws {
         guard let path = ProcessInfo.processInfo.environment["RAYFINDER_LIBXRAY_PATH"] else { throw XCTSkip("Real Linux libXray not configured") }
@@ -166,6 +174,27 @@ s=HTTPServer(('127.0.0.1',0),H); print(s.server_port,flush=True); s.handle_reque
         while true { let n = recv(fd, &bytes, bytes.count, 0); if n <= 0 { break }; response.append(contentsOf: bytes.prefix(n)) }
         close(fd); await engine.stop()
         XCTAssertTrue(String(decoding: response, as: UTF8.self).contains("VLESS_LOOPBACK_PROOF"))
+    }
+
+    func testOptInPublicProxySmoke() async throws {
+        guard ProcessInfo.processInfo.environment["RAYFINDER_LIVE_TEST"] == "1",
+              let path = ProcessInfo.processInfo.environment["RAYFINDER_LIBXRAY_PATH"],
+              let sourcePath = ProcessInfo.processInfo.environment["RAYFINDER_LIVE_SOURCE"],
+              let blockPath = ProcessInfo.processInfo.environment["RAYFINDER_LIVE_BLOCKLIST"] else {
+            throw XCTSkip("Explicit live-network opt-in and fixture paths required")
+        }
+        let text = try String(contentsOfFile: sourcePath, encoding: .utf8)
+        let block = Blocklist(try String(contentsOfFile: blockPath, encoding: .utf8))
+        XCTAssertGreaterThan(block.count, 0)
+        let links = SourceText.extract(text).map { Candidate(link: $0, source: "live source") }
+        var settings = Settings(); settings.testCount = 50; settings.maxResults = 10
+        let engine = ManagedXray(core: try SharedCore(path)), progress = LiveProgress()
+        do {
+            let result = try await ScanPipeline.run(candidates: links, settings: settings, blocklist: block, seen: [], failed: [:], network: engine, driver: engine, control: ProbeControl(), progress: progress, deadline: Date().addingTimeInterval(120))
+            XCTAssertLessThanOrEqual(result.probe.probedIDs.count, 50)
+            XCTAssertTrue(result.results.allSatisfy { $0.passed })
+            await engine.stop()
+        } catch { await engine.stop(); throw error }
     }
 
 }

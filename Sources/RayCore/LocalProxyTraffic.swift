@@ -30,6 +30,13 @@ public struct LocalProxyTraffic: TrafficClient {
             // tunnel is implemented, the optional stability gate fails closed.
             return nil
         }
+        #if canImport(FoundationNetworking)
+        // Linux FoundationNetworking did not honor connectionProxyDictionary in
+        // a live test: HTTPS reached sites directly, outside the Xray inbound.
+        // Never count that as proxy traffic. Injectable URLProtocol unit tests are
+        // still allowed; the Apple implementation is separately simulator-tested.
+        if testProtocols == nil { return nil }
+        #endif
         let worker = ProxyRequest(port: port, limit: limit, timeout: duration, testProtocols: testProtocols)
         return await withTaskCancellationHandler(operation: {
             await withCheckedContinuation { continuation in worker.start(address, continuation: continuation) }
