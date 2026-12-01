@@ -19,6 +19,14 @@ public struct LocalProxyTraffic: TrafficClient {
               !Safety.isPrivate(host), Date() < deadline, !Task.isCancelled else { return nil }
         let duration = min(timeout, deadline.timeIntervalSinceNow)
         guard duration > 0 else { return nil }
+        if limit == 1 && testProtocols == nil {
+            // libXray's HTTP proxy normalizes 204 responses and erases illegal
+            // bodies. CONNECT tunnelling preserves the target's response bytes.
+            if address.scheme?.lowercased() == "http" { return await RawHTTP204.fetch(address, port: port, timeout: duration) }
+            // NSURLSession also hides 204 bodies after TLS; until a raw TLS
+            // tunnel is implemented, the optional stability gate fails closed.
+            return nil
+        }
         let worker = ProxyRequest(port: port, limit: limit, timeout: duration, testProtocols: testProtocols)
         return await withTaskCancellationHandler(operation: {
             await withCheckedContinuation { continuation in worker.start(address, continuation: continuation) }

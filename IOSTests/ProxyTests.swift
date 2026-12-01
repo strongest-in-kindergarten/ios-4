@@ -184,6 +184,27 @@ final class ProxyTests: XCTestCase {
         await fulfillment(of: [done], timeout: 10)
         XCTAssertNil(response, "A 204 explicitly carrying a body must never pass")
     }
+    private func checkRaw204(_ responseText: String, shouldPass: Bool) async throws {
+        let core = AppleXray(), port = try XCTUnwrap(CoreAPI.freePorts(core, count: 1).first)
+        let done = expectation(description: "raw 204 origin reached")
+        let origin = try LocalServer(response: responseText); origin.start(done: done)
+        var config = try CoreAPI.proxyConfig(outbounds: [["protocol":"freedom", "settings":["domainStrategy":"UseIP"]]], ports: [port])
+        config["dns"] = ["hosts":["rayfinder-test.invalid":"127.0.0.1"]]
+        _ = try CoreAPI.call(core, method: "runXray", payload: ["xrayJson": try Canonical.stringify(config)])
+        defer { try? CoreAPI.stop(core) }
+        try await waitForInbound(port)
+        let client = LocalProxyTraffic(port: port, deadline: Date().addingTimeInterval(10))
+        let response = await client.fetch("http://rayfinder-test.invalid:\(origin.port)/proof204", limit: 1, timeout: 8)
+        await fulfillment(of: [done], timeout: 10)
+        if shouldPass { XCTAssertEqual(response?.status, 204); XCTAssertTrue(response?.body.isEmpty == true) }
+        else { XCTAssertNil(response) }
+    }
+    func testProductionTrafficAcceptsClean204() async throws {
+        try await checkRaw204("HTTP/1.1 204 No Content\r\nContent-Length: 0\r\nConnection: close\r\n\r\n", shouldPass: true)
+    }
+    func testProductionTrafficRejectsUnframed204Body() async throws {
+        try await checkRaw204("HTTP/1.1 204 No Content\r\nConnection: close\r\n\r\nx", shouldPass: false)
+    }
     func testProductionTrafficRejectsUntrustedTLS() async throws {
         let core = AppleXray(), port = try XCTUnwrap(CoreAPI.freePorts(core, count: 1).first)
         var config = try CoreAPI.proxyConfig(outbounds: [["protocol":"freedom", "settings":["domainStrategy":"UseIP"]]], ports: [port])

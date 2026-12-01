@@ -54,5 +54,39 @@ s=HTTPServer(('127.0.0.1',0),H); print(s.server_port,flush=True); s.handle_reque
         let text = String(decoding: data, as: UTF8.self)
         XCTAssertTrue(text.contains(" 204 "), text); XCTAssertEqual(text.components(separatedBy: "\r\n\r\n").dropFirst().joined(), "")
     }
+    func testRaw204ThroughActualXrayRejectsFramedAndDelayedBodies() async throws {
+        guard let path = ProcessInfo.processInfo.environment["RAYFINDER_LIBXRAY_PATH"] else { throw XCTSkip("Real Linux libXray not configured") }
+        let core = try SharedCore(path)
+        let server = Process(); server.executableURL = URL(fileURLWithPath: "/usr/bin/python3")
+        server.arguments = ["-u", "-c", """
+import socket, time
+s=socket.socket(); s.bind(('127.0.0.1',0)); s.listen(5); print(s.getsockname()[1],flush=True)
+for _ in range(3):
+ c,_=s.accept(); data=b''
+ while b'\\r\\n\\r\\n' not in data: data += c.recv(4096)
+ if b'/good ' in data: response=b'HTTP/1.1 204 No Content\\r\\nContent-Length: 0\\r\\nConnection: close\\r\\n\\r\\n'; c.sendall(response)
+ elif b'/framed ' in data: c.sendall(b'HTTP/1.1 204 No Content\\r\\nContent-Length: 1\\r\\nConnection: close\\r\\n\\r\\nx')
+ else:
+  c.sendall(b'HTTP/1.1 204 No Content\\r\\nConnection: close\\r\\n\\r\\n'); time.sleep(0.1); c.sendall(b'x')
+ c.close()
+s.close()
+"""]
+        let pipe = Pipe(); server.standardOutput = pipe; try server.run(); defer { if server.isRunning { server.terminate() } }
+        var line = Data()
+        while line.count < 16 { let byte = pipe.fileHandleForReading.readData(ofLength: 1); if byte.isEmpty || byte == Data([10]) { break }; line.append(byte) }
+        let origin = try XCTUnwrap(Int(String(decoding: line, as: UTF8.self)))
+        let port = try XCTUnwrap(CoreAPI.freePorts(core, count: 1).first)
+        var config = try CoreAPI.proxyConfig(outbounds: [["protocol":"freedom", "settings":["domainStrategy":"UseIP"]]], ports: [port])
+        config["dns"] = ["hosts":["rayfinder-test.invalid":"127.0.0.1"]]
+        _ = try CoreAPI.call(core, method: "runXray", payload: ["xrayJson": try Canonical.stringify(config)])
+        defer { try? CoreAPI.stop(core) }
+        let client = LocalProxyTraffic(port: port, deadline: Date().addingTimeInterval(15))
+        let base = "http://rayfinder-test.invalid:\(origin)"
+        let good = await client.fetch(base + "/good", limit: 1, timeout: 4)
+        XCTAssertEqual(good?.status, 204); XCTAssertTrue(good?.body.isEmpty == true)
+        let framed = await client.fetch(base + "/framed", limit: 1, timeout: 4); XCTAssertNil(framed)
+        let unframed = await client.fetch(base + "/unframed", limit: 1, timeout: 4); XCTAssertNil(unframed)
+    }
+
 }
 #endif

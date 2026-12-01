@@ -41,3 +41,10 @@ extension LocalProxyTrafficTests {
         XCTAssertNil(bad)
     }
 }
+extension LocalProxyTrafficTests {
+    func testHTTPS204FailsClosedUntilRawTLSIsImplemented() async {
+        let client = LocalProxyTraffic(port: 12345, deadline: Date().addingTimeInterval(5))
+        let result = await client.fetch("https://www.gstatic.com/generate_204", limit: 1, timeout: 2)
+        XCTAssertNil(result)
+    }
+}
