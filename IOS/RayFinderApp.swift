@@ -4,8 +4,13 @@ import RayCore
 
 @MainActor final class FinderModel: ObservableObject {
     @Published var state: AppState
-    @Published var message = "Ready", lines: [String] = [], done = 0, total = 0
-    @Published var running = false, stopRequested = false, notice: String?
+    @Published var message = "Ready"
+    @Published var lines: [String] = []
+    @Published var done = 0
+    @Published var total = 0
+    @Published var running = false
+    @Published var stopRequested = false
+    @Published var notice: String?
     let store: StateStore
     private let resolver = SystemResolver()
     private var task: Task<Void, Never>?, control: ProbeControl?, revision = 0
@@ -152,7 +157,8 @@ private struct ResultRow: View {
 private struct SettingsView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var settings: Settings
-    @State private var sources: String, sites: String
+    @State private var sources: String
+    @State private var sites: String
     @State private var error: String?
     let save: (Settings) -> Void
     init(settings: Settings, save: @escaping (Settings) -> Void) {
