@@ -9,9 +9,12 @@ import FoundationNetworking
 public struct LocalProxyTraffic: TrafficClient {
     private let port: Int, deadline: Date
     private let testProtocols: [AnyClass]?
-    public init(port: Int, deadline: Date) { self.port = port; self.deadline = deadline; self.testProtocols = nil }
+    private let rawDiagnostic: ((RawHTTP204.Event) -> Void)?
+    public init(port: Int, deadline: Date) { self.port = port; self.deadline = deadline; self.testProtocols = nil; self.rawDiagnostic = nil }
     // Internal injection for deterministic URLProtocol unit tests; never used by app callers.
-    init(port: Int, deadline: Date, testProtocols: [AnyClass]) { self.port = port; self.deadline = deadline; self.testProtocols = testProtocols }
+    init(port: Int, deadline: Date, testProtocols: [AnyClass]) { self.port = port; self.deadline = deadline; self.testProtocols = testProtocols; self.rawDiagnostic = nil }
+    // Internal diagnostic injection: exercises the identical production path.
+    init(port: Int, deadline: Date, rawDiagnostic: @escaping (RawHTTP204.Event) -> Void) { self.port = port; self.deadline = deadline; self.testProtocols = nil; self.rawDiagnostic = rawDiagnostic }
     public func fetch(_ url: String, limit: Int, timeout: TimeInterval) async -> TrafficResponse? {
         guard (1...65535).contains(port), (1...100000).contains(limit), timeout.isFinite, timeout > 0,
               let address = URL(string: url), let host = address.host, !host.isEmpty,
@@ -22,7 +25,7 @@ public struct LocalProxyTraffic: TrafficClient {
         if limit == 1 && testProtocols == nil {
             // libXray's HTTP proxy normalizes 204 responses and erases illegal
             // bodies. CONNECT tunnelling preserves the target's response bytes.
-            if address.scheme?.lowercased() == "http" { return await RawHTTP204.fetch(address, port: port, timeout: duration) }
+            if address.scheme?.lowercased() == "http" { return await RawHTTP204.fetch(address, port: port, timeout: duration, diagnostic: rawDiagnostic) }
             // NSURLSession also hides 204 bodies after TLS; until a raw TLS
             // tunnel is implemented, the optional stability gate fails closed.
             return nil

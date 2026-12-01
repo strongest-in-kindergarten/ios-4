@@ -80,12 +80,21 @@ s.close()
         config["dns"] = ["hosts":["rayfinder-test.invalid":"127.0.0.1"]]
         _ = try CoreAPI.call(core, method: "runXray", payload: ["xrayJson": try Canonical.stringify(config)])
         defer { try? CoreAPI.stop(core) }
-        let client = LocalProxyTraffic(port: port, deadline: Date().addingTimeInterval(15))
+        // The callback runs before each async fetch resumes; each result must
+        // identify an actual framing/body rejection, not a network failure.
+        final class Events: @unchecked Sendable {
+            let lock = NSLock(); var storage: [RawHTTP204.Event] = []
+            func add(_ e: RawHTTP204.Event) { lock.lock(); storage.append(e); lock.unlock() }
+            var values: [RawHTTP204.Event] { lock.lock(); defer { lock.unlock() }; return storage }
+        }
+        let events = Events()
+        let client = LocalProxyTraffic(port: port, deadline: Date().addingTimeInterval(15), rawDiagnostic: events.add)
         let base = "http://rayfinder-test.invalid:\(origin)"
         let good = await client.fetch(base + "/good", limit: 1, timeout: 4)
         XCTAssertEqual(good?.status, 204); XCTAssertTrue(good?.body.isEmpty == true)
         let framed = await client.fetch(base + "/framed", limit: 1, timeout: 4); XCTAssertNil(framed)
         let unframed = await client.fetch(base + "/unframed", limit: 1, timeout: 4); XCTAssertNil(unframed)
+        XCTAssertEqual(events.values, [.accepted, .illegalFraming, .unexpectedBody])
     }
 
 }

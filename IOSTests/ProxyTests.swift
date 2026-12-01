@@ -2,7 +2,7 @@ import XCTest
 import Foundation
 import Darwin
 import Security
-import RayCore
+@testable import RayCore
 @testable import RayFinderIOS
 
 /// One-shot bounded test server; accepts delayed and fragmented HTTP headers.
@@ -110,6 +110,12 @@ private final class LocalCertificateTrust: NSObject, URLSessionDelegate {
         completionHandler(.useCredential, URLCredential(trust: trust))
     }
 }
+private final class RawEvents {
+    private let lock = NSLock()
+    private var events: [RawHTTP204.Event] = []
+    func record(_ event: RawHTTP204.Event) { lock.lock(); events.append(event); lock.unlock() }
+    var recorded: [RawHTTP204.Event] { lock.lock(); defer { lock.unlock() }; return events }
+}
 final class ProxyTests: XCTestCase {
     func testURLSessionThroughActualXrayToLocalOrigin() async throws {
         let core = AppleXray(); XCTAssertFalse(try CoreAPI.version(core).isEmpty)
@@ -190,12 +196,14 @@ final class ProxyTests: XCTestCase {
         _ = try CoreAPI.call(core, method: "runXray", payload: ["xrayJson": try Canonical.stringify(config)])
         defer { try? CoreAPI.stop(core) }
         try await waitForInbound(port)
-        let client = LocalProxyTraffic(port: port, deadline: Date().addingTimeInterval(10))
+        let events = RawEvents()
+        let client = LocalProxyTraffic(port: port, deadline: Date().addingTimeInterval(10), rawDiagnostic: events.record)
         let response = await client.fetch("http://rayfinder-test.invalid:\(origin.port)/malformed", limit: 1, timeout: 8)
         await fulfillment(of: [done], timeout: 10)
         XCTAssertTrue(origin.request.contains("/malformed"), "Origin did not receive malformed request: \(origin.error)")
         XCTAssertEqual(origin.error, "", "Origin did not send the malformed response")
         XCTAssertNil(response, "A 204 explicitly carrying a body must never pass")
+        XCTAssertEqual(events.recorded, [.illegalFraming], "Rejection must be caused by inspecting the framing, not by a transport failure")
     }
     private func checkRaw204(_ responseText: String, shouldPass: Bool, delayBody: Bool = false) async throws {
         let core = AppleXray(), port = try XCTUnwrap(CoreAPI.freePorts(core, count: 1).first)
@@ -206,13 +214,15 @@ final class ProxyTests: XCTestCase {
         _ = try CoreAPI.call(core, method: "runXray", payload: ["xrayJson": try Canonical.stringify(config)])
         defer { try? CoreAPI.stop(core) }
         try await waitForInbound(port)
-        let client = LocalProxyTraffic(port: port, deadline: Date().addingTimeInterval(10))
+        let events = RawEvents()
+        let client = LocalProxyTraffic(port: port, deadline: Date().addingTimeInterval(10), rawDiagnostic: events.record)
         let response = await client.fetch("http://rayfinder-test.invalid:\(origin.port)/proof204", limit: 1, timeout: 8)
         await fulfillment(of: [done], timeout: 10)
         XCTAssertTrue(origin.request.contains("/proof204"), "Origin did not receive raw request: \(origin.error)")
         XCTAssertEqual(origin.error, "", "Origin did not send the raw response")
         if shouldPass { XCTAssertEqual(response?.status, 204); XCTAssertTrue(response?.body.isEmpty == true) }
         else { XCTAssertNil(response) }
+        XCTAssertEqual(events.recorded, [shouldPass ? .accepted : .unexpectedBody], "A transport failure is not evidence of response validation")
     }
     func testProductionTrafficAcceptsClean204() async throws {
         try await checkRaw204("HTTP/1.1 204 No Content\r\nContent-Length: 0\r\nConnection: close\r\n\r\n", shouldPass: true)

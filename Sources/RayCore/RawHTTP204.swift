@@ -10,22 +10,27 @@ import Glibc
 /// Require close-delimited EOF, so delayed bytes cannot look like an empty body.
 /// This intentionally fails closed on timeouts, redirects, or ambiguous framing.
 internal enum RawHTTP204 {
+    // Internal evidence used by tests and eventual per-gate diagnostics. A nil
+    // result alone cannot distinguish a deliberate rejection from a broken tunnel.
+    enum Event: Equatable { case accepted, illegalFraming, unexpectedBody, transportOrProtocolFailure }
     private final class Cancellation: @unchecked Sendable {
         private let lock = NSLock(); private var value = false
         func cancel() { lock.lock(); value = true; lock.unlock() }
         var cancelled: Bool { lock.lock(); defer { lock.unlock() }; return value }
     }
-    static func fetch(_ url: URL, port: Int, timeout: TimeInterval) async -> TrafficResponse? {
+    static func fetch(_ url: URL, port: Int, timeout: TimeInterval, diagnostic: ((Event) -> Void)? = nil) async -> TrafficResponse? {
         let flag = Cancellation()
         return await withTaskCancellationHandler(operation: {
             await withCheckedContinuation { continuation in
                 DispatchQueue.global(qos: .utility).async {
-                    continuation.resume(returning: run(url, proxyPort: port, timeout: timeout, flag: flag))
+                    continuation.resume(returning: run(url, proxyPort: port, timeout: timeout, flag: flag, diagnostic: diagnostic))
                 }
             }
         }, onCancel: { flag.cancel() })
     }
-    private static func run(_ url: URL, proxyPort: Int, timeout: TimeInterval, flag: Cancellation) -> TrafficResponse? {
+    private static func run(_ url: URL, proxyPort: Int, timeout: TimeInterval, flag: Cancellation, diagnostic: ((Event) -> Void)?) -> TrafficResponse? {
+        var event: Event = .transportOrProtocolFailure
+        defer { diagnostic?(event) }
         guard let components = URLComponents(url: url, resolvingAgainstBaseURL: false), let suppliedHost = components.host, !suppliedHost.isEmpty else { return nil }
         let host = suppliedHost.hasPrefix("[") && suppliedHost.hasSuffix("]") ? String(suppliedHost.dropFirst().dropLast()) : suppliedHost
         guard !host.isEmpty, host.utf8.allSatisfy({ (48...57).contains($0) || (65...90).contains($0) || (97...122).contains($0) || [45,46,58].contains($0) }),
@@ -110,18 +115,21 @@ internal enum RawHTTP204 {
         while reply.range(of: separator) == nil {
             guard reply.count < 16384, let chunk = receive(), !chunk.isEmpty else { return nil }; reply.append(chunk)
         }
-        guard let endHeader = reply.range(of: separator), endHeader.upperBound == reply.endIndex,
+        guard let endHeader = reply.range(of: separator),
               let responseHeader = String(data: reply[..<endHeader.lowerBound], encoding: .isoLatin1) else { return nil }
         let lines = responseHeader.components(separatedBy: "\r\n")
         guard let status = lines.first, status.hasPrefix("HTTP/1.1 204 ") || status.hasPrefix("HTTP/1.0 204 ") else { return nil }
         for line in lines.dropFirst() {
             guard let colon = line.firstIndex(of: ":") else { return nil }
             let name = line[..<colon].lowercased(), value = line[line.index(after: colon)...].trimmingCharacters(in: .whitespaces)
-            if name == "transfer-encoding" { return nil }
-            if name == "content-length", value != "0" { return nil }
+            if name == "transfer-encoding" { event = .illegalFraming; return nil }
+            if name == "content-length", value != "0" { event = .illegalFraming; return nil }
         }
+        if endHeader.upperBound != reply.endIndex { event = .unexpectedBody; return nil }
         // Require EOF, not merely the absence of bytes in the first packet.
-        guard let tail = receive(), tail.isEmpty, !flag.cancelled else { return nil }
+        guard let tail = receive(), !flag.cancelled else { return nil }
+        if !tail.isEmpty { event = .unexpectedBody; return nil }
+        event = .accepted
         return TrafficResponse(status: 204, body: Data(), bodySeconds: max(0, ProcessInfo.processInfo.systemUptime - start))
     }
 }
