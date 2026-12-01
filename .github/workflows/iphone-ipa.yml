@@ -1,0 +1,43 @@
+name: Build unsigned iPhone IPA
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  iphone-ipa:
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install XcodeGen
+        run: command -v xcodegen || brew install xcodegen
+      - name: Prepare the official pinned libXray
+        run: bash Scripts/setup-ios.sh
+      - name: Build and package unsigned iPhone IPA
+        run: |
+          set -euo pipefail
+          xcodebuild -project RayFinderIOS.xcodeproj -scheme RayFinderIOS \
+            -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' \
+            -derivedDataPath "$RUNNER_TEMP/iphone-build" CODE_SIGNING_ALLOWED=NO build \
+            2>&1 | tee "$RUNNER_TEMP/iphone-build.log"
+          APP="$RUNNER_TEMP/iphone-build/Build/Products/Release-iphoneos/RayFinderIOS.app"
+          test -f "$APP/RayFinderIOS"
+          file "$APP/RayFinderIOS"
+          lipo -verify_arch arm64 "$APP/RayFinderIOS"
+          /usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$APP/Info.plist"
+          mkdir -p "$RUNNER_TEMP/ipa/Payload"
+          ditto "$APP" "$RUNNER_TEMP/ipa/Payload/RayFinderIOS.app"
+          cd "$RUNNER_TEMP/ipa"
+          /usr/bin/zip -qry RayFinder-unsigned.ipa Payload
+          shasum -a 256 RayFinder-unsigned.ipa > RayFinder-unsigned.ipa.sha256
+          unzip -t RayFinder-unsigned.ipa | tail -1
+      - name: Upload unsigned IPA and build log
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: RayFinder-iPhone-unsigned
+          path: |
+            ${{ runner.temp }}/ipa/RayFinder-unsigned.ipa
+            ${{ runner.temp }}/ipa/RayFinder-unsigned.ipa.sha256
+            ${{ runner.temp }}/iphone-build.log
+          if-no-files-found: warn

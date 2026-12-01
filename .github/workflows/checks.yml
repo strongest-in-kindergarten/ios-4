@@ -34,10 +34,18 @@ jobs:
         run: bash Scripts/setup-ios.sh
       - name: Run iOS simulator local proxy tests
         run: |
-          set -o pipefail
+          set -euo pipefail
           python3 TestSupport/https-origin.py > "$RUNNER_TEMP/https-origin.log" 2>&1 &
           ORIGIN_PID=$!
-          trap 'kill "$ORIGIN_PID" 2>/dev/null || true' EXIT
+          cleanup() {
+            kill "$ORIGIN_PID" 2>/dev/null || true
+            wait "$ORIGIN_PID" 2>/dev/null || true
+            echo '=== Test-only HTTPS origin log ==='
+            cat "$RUNNER_TEMP/https-origin.log" || true
+          }
+          trap cleanup EXIT
+          python3 TestSupport/check-https-origin.py
+          python3 TestSupport/check-tls-concurrency.py
           DEVICE=$(xcrun simctl list devices available -j | python3 -c 'import json,sys; d=json.load(sys.stdin); print(next(x["udid"] for k,v in d["devices"].items() if "iOS" in k for x in v if "iPhone" in x["name"]))')
           xcodebuild test -project RayFinderIOS.xcodeproj -scheme RayFinderIOS -destination "platform=iOS Simulator,id=$DEVICE" -resultBundlePath "$RUNNER_TEMP/RayFinder.xcresult" CODE_SIGNING_ALLOWED=NO 2>&1 | tee "$RUNNER_TEMP/ios-proxy.log"
       - uses: actions/upload-artifact@v4
