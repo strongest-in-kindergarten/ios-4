@@ -23,7 +23,9 @@ jobs:
           APP="$RUNNER_TEMP/iphone-build/Build/Products/Release-iphoneos/RayFinderIOS.app"
           test -f "$APP/RayFinderIOS"
           file "$APP/RayFinderIOS"
-          lipo -verify_arch arm64 "$APP/RayFinderIOS"
+          lipo "$APP/RayFinderIOS" -verify_arch arm64
+          test -f "$APP/Frameworks/RayCore.framework/RayCore"
+          lipo "$APP/Frameworks/RayCore.framework/RayCore" -verify_arch arm64
           /usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$APP/Info.plist"
           mkdir -p "$RUNNER_TEMP/ipa/Payload"
           ditto "$APP" "$RUNNER_TEMP/ipa/Payload/RayFinderIOS.app"
