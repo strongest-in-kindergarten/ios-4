@@ -1,6 +1,9 @@
 #!/bin/bash
 set -euo pipefail
 cd "$(dirname "$0")/.."
+# Also prepare the TLS fixture here so older workflows that still call this
+# setup step can run the new HTTPS test correctly.
+bash Scripts/setup-test-tls.sh
 command -v xcodegen >/dev/null || { echo 'XcodeGen is required (brew install xcodegen)' >&2; exit 1; }
 tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
 curl -fL --retry 2 -o "$tmp/lib.zip" 'https://github.com/XTLS/libXray/releases/download/v26.11.9/libxray-apple-cgo.zip'
