@@ -42,7 +42,7 @@ internal final class RawTLSChannel {
     static func open(fd: Int32, hostname: String, ready: @escaping (Int16) -> Bool, testAnchorDER: Data? = nil) -> RawTLSChannel? {
         guard let context = SSLCreateContext(kCFAllocatorDefault, .clientSide, .streamType) else { return nil }
         let state = SocketState(fd: fd, ready: ready)
-        guard SSLSetIOFuncs(context, readCallback, writeCallback) == errSecSuccess,
+        guard SSLSetIOFuncs(context, { RawTLSChannel.readCallback($0, $1, $2) }, { RawTLSChannel.writeCallback($0, $1, $2) }) == errSecSuccess,
               SSLSetConnection(context, Unmanaged.passUnretained(state).toOpaque()) == errSecSuccess,
               hostname.withCString({ SSLSetPeerDomainName(context, $0, hostname.utf8.count) }) == errSecSuccess,
               SSLSetSessionOption(context, .breakOnServerAuth, true) == errSecSuccess else { return nil }
