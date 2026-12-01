@@ -97,5 +97,42 @@ s.close()
         XCTAssertEqual(events.values, [.accepted, .illegalFraming, .unexpectedBody])
     }
 
+    func testManagedBatchDriverRoutesThroughRealCore() async throws {
+        guard let path = ProcessInfo.processInfo.environment["RAYFINDER_LIBXRAY_PATH"] else { throw XCTSkip("Real Linux libXray not configured") }
+        let core = try SharedCore(path), engine = ManagedXray(core: core)
+        let server = Process(); server.executableURL = URL(fileURLWithPath: "/usr/bin/python3")
+        server.arguments = ["-u", "-c", """
+from http.server import HTTPServer, BaseHTTPRequestHandler
+class H(BaseHTTPRequestHandler):
+ def do_GET(self):
+  body=b'MANAGED_CORE_OK'; self.send_response(200); self.send_header('Content-Length',str(len(body))); self.send_header('Connection','close'); self.end_headers(); self.wfile.write(body)
+ def log_message(self,*a): pass
+s=HTTPServer(('127.0.0.1',0),H); print(s.server_port,flush=True); s.handle_request()
+"""]
+        let output = Pipe(); server.standardOutput = output; try server.run(); defer { if server.isRunning { server.terminate() } }
+        var line = Data()
+        while line.count < 16 { let b = output.fileHandleForReading.readData(ofLength: 1); if b.isEmpty || b == Data([10]) { break }; line.append(b) }
+        let origin = try XCTUnwrap(Int(String(decoding: line, as: UTF8.self)))
+        let config = try XCTUnwrap(Parser.parse("vless://id@example.com:443?security=tls"))
+        // Freedom is a test-only stand-in; this checks the real driver and core,
+        // not a public VMess/VLESS/Trojan/Shadowsocks server.
+        let candidate = PinnedCandidate(original: config, address: "8.8.8.8", outbound: ["protocol":"freedom"])
+        let ports = try await engine.start([candidate], deadline: Date().addingTimeInterval(8))
+        do {
+            let fd = socket(AF_INET, Int32(SOCK_STREAM.rawValue), 0); XCTAssertGreaterThanOrEqual(fd, 0)
+            guard fd >= 0 else { throw CoreError.message("socket failed") }; defer { close(fd) }
+            var addr = sockaddr_in(); addr.sin_family = sa_family_t(AF_INET); addr.sin_port = UInt16(ports[0]).bigEndian; addr.sin_addr = in_addr(s_addr: UInt32(INADDR_LOOPBACK).bigEndian)
+            let connected = withUnsafePointer(to: &addr) { $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { connect(fd, $0, socklen_t(MemoryLayout<sockaddr_in>.size)) } }
+            XCTAssertEqual(connected, 0)
+            var timeout = timeval(tv_sec: 5, tv_usec: 0); _ = setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &timeout, socklen_t(MemoryLayout<timeval>.size))
+            let request = "GET http://127.0.0.1:\(origin)/proof HTTP/1.1\r\nHost: 127.0.0.1:\(origin)\r\nConnection: close\r\n\r\n"
+            XCTAssertEqual(request.withCString { send(fd, $0, strlen($0), Int32(MSG_NOSIGNAL)) }, request.utf8.count)
+            var bytes = [UInt8](repeating: 0, count: 1024), received = Data()
+            while true { let n = recv(fd, &bytes, bytes.count, 0); if n <= 0 { break }; received.append(contentsOf: bytes.prefix(n)) }
+            XCTAssertTrue(String(decoding: received, as: UTF8.self).contains("MANAGED_CORE_OK"))
+        } catch { await engine.stop(); throw error }
+        await engine.stop()
+    }
+
 }
 #endif

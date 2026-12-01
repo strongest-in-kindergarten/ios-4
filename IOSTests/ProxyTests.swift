@@ -140,6 +140,36 @@ final class ProxyTests: XCTestCase {
         XCTAssertNil(result)
         XCTAssertLessThan(ProcessInfo.processInfo.systemUptime - start, 2, "Blocked work queue delayed cancellation")
     }
+    func testManagedBatchDriverUsesActualAppleCore() async throws {
+        let done = expectation(description: "managed core reached origin")
+        let body = "MANAGED_APPLE_CORE_OK"
+        let origin = try LocalServer(response: "HTTP/1.1 200 OK\r\nContent-Length: \(body.utf8.count)\r\nConnection: close\r\n\r\n\(body)")
+        origin.start(done: done)
+        let config = try XCTUnwrap(Parser.parse("vless://id@example.com:443?security=tls"))
+        // Test-only freedom outbound: proves driver/core routing, not public proxy protocols.
+        let candidate = PinnedCandidate(original: config, address: "8.8.8.8", outbound: ["protocol":"freedom"])
+        let engine = ManagedXray(core: AppleXray())
+        let ports = try await engine.start([candidate], deadline: Date().addingTimeInterval(10))
+        let fd = socket(AF_INET, SOCK_STREAM, 0)
+        guard fd >= 0 else { await engine.stop(); XCTFail("socket failed"); return }
+        var addr = sockaddr_in(); addr.sin_len = UInt8(MemoryLayout<sockaddr_in>.size)
+        addr.sin_family = sa_family_t(AF_INET); addr.sin_port = UInt16(ports[0]).bigEndian
+        addr.sin_addr = in_addr(s_addr: in_addr_t(INADDR_LOOPBACK).bigEndian)
+        let connected = withUnsafePointer(to: &addr) { $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { connect(fd, $0, socklen_t(MemoryLayout<sockaddr_in>.size)) } }
+        XCTAssertEqual(connected, 0)
+        var timeout = timeval(tv_sec: 8, tv_usec: 0), noSignal: Int32 = 1
+        _ = setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &timeout, socklen_t(MemoryLayout<timeval>.size))
+        _ = setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, &noSignal, socklen_t(MemoryLayout<Int32>.size))
+        let request = "GET http://127.0.0.1:\(origin.port)/managed HTTP/1.1\r\nHost: 127.0.0.1:\(origin.port)\r\nConnection: close\r\n\r\n"
+        XCTAssertEqual(request.withCString { send(fd, $0, strlen($0), 0) }, request.utf8.count)
+        var bytes = [UInt8](repeating: 0, count: 1024), received = Data()
+        while true { let n = recv(fd, &bytes, bytes.count, 0); if n <= 0 { break }; received.append(contentsOf: bytes.prefix(n)) }
+        close(fd)
+        await fulfillment(of: [done], timeout: 10)
+        XCTAssertTrue(String(decoding: received, as: UTF8.self).contains(body))
+        XCTAssertTrue(origin.request.contains("/managed"), "Origin did not receive traffic: \(origin.error)")
+        await engine.stop()
+    }
     func testURLSessionThroughActualXrayToLocalOrigin() async throws {
         let core = AppleXray(); XCTAssertFalse(try CoreAPI.version(core).isEmpty)
         let body = "RAYFINDER_REAL_ORIGIN", done = expectation(description: "origin reached")
