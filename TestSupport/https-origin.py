@@ -2,6 +2,7 @@
 """Test-only TLS origin. Private key/cert are public fixtures, never for production."""
 import http.server
 import ssl
+import socketserver
 
 class Handler(http.server.BaseHTTPRequestHandler):
     def do_GET(self):
@@ -33,19 +34,23 @@ class Handler(http.server.BaseHTTPRequestHandler):
     def log_message(self, fmt, *args):
         print('origin:', fmt % args, flush=True)
 
-class TLSServer(http.server.HTTPServer):
-    def get_request(self):
-        sock, address = super().get_request()
+class TLSServer(socketserver.ThreadingMixIn, http.server.HTTPServer):
+    # TLS must be negotiated in each worker, not in get_request: a stalled
+    # handshake otherwise blocks acceptance of every other connection.
+    daemon_threads = True
+    def finish_request(self, sock, address):
         print('origin: TCP accepted', address, flush=True)
         sock.settimeout(8)
         try:
             wrapped = self.context.wrap_socket(sock, server_side=True)
             print('origin: TLS handshake complete', flush=True)
-            return wrapped, address
+            try:
+                super().finish_request(wrapped, address)
+            finally:
+                wrapped.close()
         except (OSError, ssl.SSLError) as error:
-            print('origin: TLS handshake failed:', repr(error), flush=True)
+            print('origin: TLS handshake or request failed:', repr(error), flush=True)
             sock.close()
-            raise
 
 server = TLSServer(('127.0.0.1', 48771), Handler)
 server.context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)

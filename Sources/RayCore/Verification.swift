@@ -17,7 +17,7 @@ public struct VerifyOutcome {
 public enum Verification {
     public static let primary = "http://cp.cloudflare.com/generate_204"
     public static let alternate = "http://www.gstatic.com/generate_204"
-    public static let httpsRecheck = "https://www.gstatic.com/generate_204"
+    public static let httpsRecheck = "https://cp.cloudflare.com/generate_204"
     public static let speedURL = "https://speed.cloudflare.com/__down?bytes=100000"
     private struct Sample { let kbps: Double?, bytes: Int }
     private static func check204(_ client: TrafficClient, url: String) async -> Bool {
