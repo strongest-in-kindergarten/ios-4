@@ -1,0 +1,59 @@
+name: RayFinderIOS
+options:
+  bundleIdPrefix: app.rayfinder
+  deploymentTarget:
+    iOS: '16.0'
+settings:
+  base:
+    SWIFT_VERSION: '5.9'
+    CODE_SIGN_STYLE: Automatic
+    OTHER_LDFLAGS: ['$(inherited)', '-ObjC', '-lc++', '-lresolv']
+targets:
+  RayCore:
+    type: framework
+    platform: iOS
+    sources: [Sources/RayCore]
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+        PRODUCT_BUNDLE_IDENTIFIER: app.rayfinder.core
+  RayFinderIOS:
+    type: application
+    platform: iOS
+    sources: [IOS]
+    dependencies:
+      - target: RayCore
+      - framework: Vendor/LibXray.xcframework
+        embed: false
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: app.rayfinder.finder
+        PRODUCT_NAME: RayFinderIOS
+        GENERATE_INFOPLIST_FILE: NO
+        INFOPLIST_FILE: Info.plist
+        TARGETED_DEVICE_FAMILY: '1,2'
+  RayFinderIOSTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources:
+      - path: IOSTests
+        excludes: [TestCertificates/**]
+      - path: IOSTests/TestCertificates/server-cert.der
+        buildPhase: resources
+    dependencies:
+      - target: RayFinderIOS
+      - target: RayCore
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+        PRODUCT_BUNDLE_IDENTIFIER: app.rayfinder.tests
+        TEST_HOST: '$(BUILT_PRODUCTS_DIR)/RayFinderIOS.app/RayFinderIOS'
+        BUNDLE_LOADER: '$(TEST_HOST)'
+schemes:
+  RayFinderIOS:
+    build:
+      targets:
+        RayFinderIOS: all
+        RayFinderIOSTests: [test]
+    test:
+      targets: [RayFinderIOSTests]

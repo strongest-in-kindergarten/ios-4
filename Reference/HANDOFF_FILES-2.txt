@@ -1,0 +1,41 @@
+RayFinder iOS — files to attach to the new chat
+================================================
+
+ATTACH (the specification)
+--------------------------
+  app/src/main/java/com/rayfinder/java/Json.java          223 lines  pure
+  app/src/main/java/com/rayfinder/java/Models.java        447 lines  pure
+  app/src/main/java/com/rayfinder/java/Sources.java       275 lines  pure
+  app/src/main/java/com/rayfinder/java/Parser.java        399 lines  pure
+  app/src/main/java/com/rayfinder/java/Safety.java        353 lines  pure
+  app/src/main/java/com/rayfinder/java/Xray.java          152 lines  pure
+  app/src/main/java/com/rayfinder/java/Scanner.java      1085 lines  pure
+  app/src/main/java/com/rayfinder/java/Geo.java           238 lines  pure
+  app/src/main/java/com/rayfinder/java/Rename.java        166 lines  pure
+  app/src/main/java/com/rayfinder/java/Diagnostics.java   146 lines  pure
+
+  test/CoreTest.java                                     153 assertions
+
+  docs/HOW_IT_WORKS.md        the teaching document (read first)
+  docs/ios/PROMPT.md          the prompt itself
+  docs/ios/CONTEXT.md         measured numbers + the bugs already paid for
+  docs/ios/CONTRACTS.md       data shapes and interfaces
+  README.md                   changelog with the reasoning behind recent fixes
+
+REFERENCE ONLY — say explicitly that these are not a spec
+---------------------------------------------------------
+  app/src/main/java/com/rayfinder/java/Store.java         99 lines  (Android SharedPreferences)
+  app/src/main/java/com/rayfinder/java/MainActivity.java 824 lines  (Java Android UI)
+
+  Attach only if the new chat asks how the UI drives the scanner. Their value is
+  CONTRACTS.md §2 and §3, which already summarise the seams.
+
+DO NOT ATTACH
+-------------
+  app/libs/libXray.aar      53 MB, Android-only, useless on iOS, wastes context
+  app/build/**              build output
+  .gradle/**                build cache
+
+The ten pure files are ~3,490 lines and contain essentially all the domain logic.
+The iOS port rewrites: the core binding (Xray), persistence (Store), the UI (MainActivity),
+and the per-request proxy client used by the scanner. Everything else is a faithful port.

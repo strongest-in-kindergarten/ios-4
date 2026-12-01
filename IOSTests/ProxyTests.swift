@@ -1,0 +1,156 @@
+import XCTest
+import Foundation
+import Darwin
+import Security
+import RayCore
+@testable import RayFinderIOS
+
+/// One-shot bounded test server; accepts delayed and fragmented HTTP headers.
+private final class LocalServer {
+    let fd: Int32, port: Int
+    private let response: Data
+    private let lock = NSLock()
+    private var _request = "", _error = ""
+    var request: String { lock.lock(); defer { lock.unlock() }; return _request }
+    var error: String { lock.lock(); defer { lock.unlock() }; return _error }
+    init(response: String) throws {
+        self.response = Data(response.utf8)
+        let fd = socket(AF_INET, SOCK_STREAM, 0)
+        guard fd >= 0 else { throw CoreError.message("socket failed") }
+        var address = sockaddr_in(); address.sin_len = UInt8(MemoryLayout<sockaddr_in>.size); address.sin_family = sa_family_t(AF_INET)
+        address.sin_addr = in_addr(s_addr: in_addr_t(INADDR_LOOPBACK).bigEndian); address.sin_port = 0
+        let ok = withUnsafePointer(to: &address) { $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { bind(fd, $0, socklen_t(MemoryLayout<sockaddr_in>.size)) } }
+        guard ok == 0, listen(fd, 4) == 0 else { close(fd); throw CoreError.message("bind failed") }
+        var size = socklen_t(MemoryLayout<sockaddr_in>.size)
+        guard withUnsafeMutablePointer(to: &address, { $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { getsockname(fd, $0, &size) } }) == 0 else { close(fd); throw CoreError.message("getsockname failed") }
+        self.fd = fd; self.port = Int(UInt16(bigEndian: address.sin_port)); _ = fcntl(fd, F_SETFL, O_NONBLOCK)
+    }
+    func start(done: XCTestExpectation) {
+        DispatchQueue.global().async { [self] in
+            defer { done.fulfill() }
+            let limit = Date().addingTimeInterval(8); var client: Int32 = -1
+            while Date() < limit { client = accept(fd, nil, nil); if client >= 0 { break }; usleep(20_000) }
+            guard client >= 0 else { record(error: "accept timed out"); return }
+            defer { close(client) }
+            let flags = fcntl(client, F_GETFL)
+            guard flags >= 0, fcntl(client, F_SETFL, flags & ~O_NONBLOCK) == 0 else { record(error: "blocking-mode setup failed"); return }
+            var timeout = timeval(tv_sec: 5, tv_usec: 0), noSignal: Int32 = 1
+            _ = setsockopt(client, SOL_SOCKET, SO_RCVTIMEO, &timeout, socklen_t(MemoryLayout<timeval>.size))
+            _ = setsockopt(client, SOL_SOCKET, SO_SNDTIMEO, &timeout, socklen_t(MemoryLayout<timeval>.size))
+            _ = setsockopt(client, SOL_SOCKET, SO_NOSIGPIPE, &noSignal, socklen_t(MemoryLayout<Int32>.size))
+            var bytes = [UInt8](repeating: 0, count: 8192), received = Data()
+            while received.count < 16384 && received.range(of: Data("\r\n\r\n".utf8)) == nil {
+                let n = recv(client, &bytes, bytes.count, 0)
+                if n < 0 && errno == EINTR { continue }
+                guard n > 0 else { record(error: "read failed: \(errno), \(received.count) bytes"); return }
+                received.append(contentsOf: bytes.prefix(n))
+            }
+            guard received.range(of: Data("\r\n\r\n".utf8)) != nil else { record(error: "headers too large"); return }
+            lock.lock(); _request = String(decoding: received, as: UTF8.self); lock.unlock()
+            let sent = response.withUnsafeBytes { raw -> Int in
+                guard let base = raw.baseAddress else { return 0 }; var index = 0
+                while index < raw.count {
+                    let n = send(client, base.advanced(by: index), raw.count - index, 0)
+                    if n < 0 && errno == EINTR { continue }; if n <= 0 { break }; index += n
+                }
+                return index
+            }
+            if sent != response.count { record(error: "short response: \(sent)/\(response.count)") }
+        }
+    }
+    private func record(error: String) { lock.lock(); _error = error; lock.unlock() }
+    deinit { close(fd) }
+}
+// libXray binds asynchronously. Retry the *local inbound* only; this does
+// not contact a public proxy or change the quality gates.
+private func waitForInbound(_ port: Int) async throws {
+    for _ in 0..<30 {
+        let fd = socket(AF_INET, SOCK_STREAM, 0)
+        guard fd >= 0 else { throw CoreError.message("readiness socket failed") }
+        var address = sockaddr_in(); address.sin_len = UInt8(MemoryLayout<sockaddr_in>.size)
+        address.sin_family = sa_family_t(AF_INET); address.sin_addr = in_addr(s_addr: in_addr_t(INADDR_LOOPBACK).bigEndian)
+        address.sin_port = UInt16(port).bigEndian
+        let result = withUnsafePointer(to: &address) { $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { connect(fd, $0, socklen_t(MemoryLayout<sockaddr_in>.size)) } }
+        close(fd)
+        if result == 0 { return }
+        try await Task.sleep(nanoseconds: 60_000_000)
+    }
+    throw CoreError.message("Xray local inbound did not start")
+}
+// Test-only trust delegate. Production verification must use normal system trust.
+private final class LocalCertificateTrust: NSObject, URLSessionDelegate {
+    let certificate: SecCertificate
+    init(certificate: SecCertificate) { self.certificate = certificate }
+    func urlSession(_ session: URLSession, didReceive challenge: URLAuthenticationChallenge,
+                    completionHandler: @escaping (URLSession.AuthChallengeDisposition, URLCredential?) -> Void) {
+        guard challenge.protectionSpace.authenticationMethod == NSURLAuthenticationMethodServerTrust,
+              challenge.protectionSpace.host == "rayfinder-test.invalid", let trust = challenge.protectionSpace.serverTrust else {
+            completionHandler(.performDefaultHandling, nil); return
+        }
+        let anchors = [certificate] as CFArray
+        guard SecTrustSetAnchorCertificates(trust, anchors) == errSecSuccess,
+              SecTrustSetAnchorCertificatesOnly(trust, true) == errSecSuccess,
+              SecTrustEvaluateWithError(trust, nil) else { completionHandler(.cancelAuthenticationChallenge, nil); return }
+        completionHandler(.useCredential, URLCredential(trust: trust))
+    }
+}
+final class ProxyTests: XCTestCase {
+    func testURLSessionThroughActualXrayToLocalOrigin() async throws {
+        let core = AppleXray(); XCTAssertFalse(try CoreAPI.version(core).isEmpty)
+        let body = "RAYFINDER_REAL_ORIGIN", done = expectation(description: "origin reached")
+        let server = try LocalServer(response: "HTTP/1.1 200 OK\r\nContent-Length: \(body.utf8.count)\r\nConnection: close\r\n\r\n\(body)")
+        server.start(done: done)
+        let port = try XCTUnwrap(CoreAPI.freePorts(core, count: 1).first)
+        // .invalid cannot resolve directly. Only Xray's local DNS mapping can reach origin.
+        var config = try CoreAPI.proxyConfig(outbounds: [["protocol":"freedom", "settings":["domainStrategy":"UseIP"]]], ports: [port])
+        config["dns"] = ["hosts":["rayfinder-test.invalid":"127.0.0.1"]]
+        _ = try CoreAPI.call(core, method: "runXray", payload: ["xrayJson": try Canonical.stringify(config)])
+        defer { try? CoreAPI.stop(core) }
+        try await waitForInbound(port)
+        let options = URLSessionConfiguration.ephemeral; options.timeoutIntervalForRequest = 8
+        options.connectionProxyDictionary = ["HTTPEnable":1, "HTTPProxy":"127.0.0.1", "HTTPPort":port]
+        let session = URLSession(configuration: options); defer { session.invalidateAndCancel() }
+        let (data, response) = try await session.data(from: XCTUnwrap(URL(string: "http://rayfinder-test.invalid:\(server.port)/proof")))
+        await fulfillment(of: [done], timeout: 10)
+        XCTAssertEqual((response as? HTTPURLResponse)?.statusCode, 200)
+        XCTAssertEqual(String(decoding: data, as: UTF8.self), body)
+        XCTAssertTrue(server.request.contains("/proof"), "Origin did not receive request: \(server.error)")
+    }
+    func testActualHTTPSViaXrayToControlledTLSOrigin() async throws {
+        let core = AppleXray(), port = try XCTUnwrap(CoreAPI.freePorts(core, count: 1).first)
+        var xray = try CoreAPI.proxyConfig(outbounds: [["protocol":"freedom", "settings":["domainStrategy":"UseIP"]]], ports: [port])
+        xray["dns"] = ["hosts":["rayfinder-test.invalid":"127.0.0.1"]]
+        _ = try CoreAPI.call(core, method: "runXray", payload: ["xrayJson": try Canonical.stringify(xray)])
+        defer { try? CoreAPI.stop(core) }
+        try await waitForInbound(port)
+        let certURL = try XCTUnwrap(Bundle(for: ProxyTests.self).url(forResource: "server-cert", withExtension: "der"))
+        let certificate = try XCTUnwrap(SecCertificateCreateWithData(nil, Data(contentsOf: certURL) as CFData))
+        let trust = LocalCertificateTrust(certificate: certificate)
+        let options = URLSessionConfiguration.ephemeral; options.timeoutIntervalForRequest = 8
+        options.connectionProxyDictionary = ["HTTPSEnable": 1, "HTTPSProxy":"127.0.0.1", "HTTPSPort":port]
+        let session = URLSession(configuration: options, delegate: trust, delegateQueue: nil); defer { session.invalidateAndCancel() }
+        // This .invalid host can reach the origin only via Xray's DNS override. The
+        // test trusts only the embedded local test certificate and still verifies the host.
+        let url = try XCTUnwrap(URL(string: "https://rayfinder-test.invalid:48771/secure-proof"))
+        // Without the fixture anchor the same self-signed TLS server must fail.
+        // Successful anchored access below distinguishes certificate failure from
+        // a broken proxy and ensures the test doesn't disable trust globally.
+        let systemTrust = URLSession(configuration: options); defer { systemTrust.invalidateAndCancel() }
+        do { _ = try await systemTrust.data(from: url); XCTFail("Untrusted test certificate was accepted") }
+        catch { /* Expected trust rejection (verified by anchored success below). */ }
+        let (data, response) = try await session.data(from: url)
+        XCTAssertEqual((response as? HTTPURLResponse)?.statusCode, 200)
+        XCTAssertEqual(String(decoding: data, as: UTF8.self), "RAYFINDER_LOCAL_TLS_OK")
+    }
+    func testHTTPSIssuesCONNECTToConfiguredProxy() async throws {
+        let done = expectation(description: "proxy received CONNECT")
+        let proxy = try LocalServer(response: "HTTP/1.1 502 Bad Gateway\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
+        proxy.start(done: done)
+        let options = URLSessionConfiguration.ephemeral; options.timeoutIntervalForRequest = 5
+        options.connectionProxyDictionary = ["HTTPSEnable":1, "HTTPSProxy":"127.0.0.1", "HTTPSPort":proxy.port]
+        let session = URLSession(configuration: options); defer { session.invalidateAndCancel() }
+        _ = try? await session.data(from: XCTUnwrap(URL(string: "https://rayfinder-test.invalid/proof")))
+        await fulfillment(of: [done], timeout: 10)
+        XCTAssertTrue(proxy.request.hasPrefix("CONNECT rayfinder-test.invalid:443"), "CONNECT did not reach proxy: \(proxy.error); \(proxy.request)")
+    }
+}

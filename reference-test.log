@@ -1,0 +1,154 @@
+ok - JSON parser
+ok - link extraction
+ok - base64 subscription
+ok - VLESS parsing
+ok - VLESS TLS settings built
+ok - WebSocket path/Host/SNI built
+ok - REALITY public key built
+ok - gRPC service name built
+ok - mislabeled ss:// VLESS handled
+ok - HTML-unescaped links
+ok - legacy VMess parsing
+ok - Shadowsocks parsing
+ok - private IP detection
+ok - stable endpoint key
+ok - safe config passes
+ok - private config rejected
+ok - encrypted SS passes
+ok - insecure TLS rejected
+ok - Xray convert request
+ok - Xray pingBatch request
+ok - empty source no stack overflow
+ok - whitespace source no stack overflow
+ok - nested base64 subscription
+ok - deep JSON rejected without stack overflow
+ok - hand-written Base64 decoder matches java.util.Base64
+ok - hostname starting 'fc' is not treated as private IPv6
+ok - IPv6 private ranges detected
+ok - TLS SNI used as a learning trait
+ok - default probe count is 2000 (a full 20-minute scan)
+ok - balanced quality defaults
+ok - a settings blob with no speed key falls back to 200 kbps
+ok - a settings blob with no site key falls back to 1 site
+ok - the too-strict v2.0 defaults still migrate to 300 kbps / 1 site
+ok - a deliberate 500 kbps choice is kept
+ok - stability re-check off by default
+ok - custom site lines parse
+ok - custom sites persist
+ok - sources are interleaved before probing, not concatenated
+ok - top sources get more probe slots than the long tail
+ok - one loud source cannot take the whole probe pool
+ok - one custom source alone still fills the probe budget
+ok - default source list has no duplicates and only HTTPS entries
+ok - a list the user puts first gets the top weight
+ok - reordering the list in Settings really changes probe priority
+ok - a source missing from the saved order is still probed, never dropped
+ok - weight label explains the share to the user
+ok - parallel parsing gives identical order to serial parsing
+ok - cancelling actually stops the parallel parser
+ok - blocklist: address outside every range passes
+ok - blocklist: first address of /24 is caught
+ok - blocklist: merged-range address is caught
+ok - blocklist: last address of /8 is caught
+ok - blocklist: address after /8 passes
+ok - blocklist: /16 mid-range is caught
+ok - per-run DNS memo returns the same verdict as a fresh lookup
+ok - endpoint ids are stable, distinct and 8 characters
+ok - batched verification makes one inbound/outbound/rule per config
+ok - each batch lane routes its own inbound to its own outbound
+ok - a config's country survives a save/load round trip
+ok - a config saved before v2.22 loads with no country instead of failing
+ok - liveness gate has two distinct plain-HTTP targets
+ok - default check sites are all HTTPS with a match word, none known-dead
+ok - one site is still enough to pass the site gate
+ok - a config starts neither passed nor located
+ok - comma-separated links on one line all survive
+ok - semicolon-separated links on one line all survive
+ok - splitting on separators does not corrupt HTML-escaped &amp; in a query
+ok - a scheme glued to other letters is not treated as a link
+ok - invalid ports are rejected instead of defaulting to 443
+ok - a link with no port still defaults to 443
+ok - hosts with spaces or stray dots are rejected, IPv6 literals still parse
+ok - an empty site list falls back to the defaults, so the site gate stays passable
+ok - unusable and duplicate source lines are reported and dropped
+ok - blocklist with '#' lines and bad CIDRs loads safely
+ok - loaded blocklist actually filters a listed IP
+ok - in-app diagnostics self-check passes
+ok - real firehol blocklist parses
+ok - real public list extracts links
+ok - real public links parse into outbounds
+ok - a window that stalled before 30 KB says nothing about speed
+ok - a window that delivered all 100 KB is a real reading
+ok - a failed first reading falls back to the second
+ok - a failed second reading keeps the first
+ok - the calmer re-measurement wins when it is higher
+ok - a slower re-measurement never lowers the gate a config already cleared
+ok - two failed windows stay a failure
+ok - copy-all keeps every real link, one per line, trimmed
+ok - copy-all does not emit blank lines for empty entries
+ok - copy-all on an empty list is empty
+ok - copy-all on a null list is empty
+ok - copy-all round-trips a 500-config list unchanged
+ok - all measured sources are in the defaults
+ok - mahdibland/V2RayAggregator is included (3,665 usable servers when measured)
+ok - ALIILAPRO/v2rayNG-Config is included (2,721 usable servers when measured)
+ok - the two dead agent.py sources were not copied over
+ok - probe budget matches what a 20-minute scan can actually spend
+ok - the probe budget can be set above the pool, so the scan clock is the only limit
+ok - an absurd probe budget is clamped instead of accepted
+ok - a stock v1.3 source list picks up the newly added sources
+ok - a source list the user edited is kept and only topped up, never overwritten
+ok - a public IP literal passes the DNS check without a lookup
+ok - a loopback IP literal is rejected
+ok - a private IP literal is rejected
+ok - an unresolvable hostname is rejected
+ok - a saved list of 6 shipped sources is restored to all 15
+ok - restoring never removes a source the user had
+ok - a null saved list restores the full default set
+ok - a custom source survives repair and is not duplicated
+ok - a custom source keeps its position ahead of the appended shipped ones
+ok - settings never alias the shared DEFAULT_SOURCES list
+ok - the biggest list rises to 2x even though it sits at position 7
+ok - the Iran bundle stays at 1x despite its size
+ok - positions 1-3 keep the 3x tier
+ok - positions 4-6 keep the 2x tier
+ok - positions 7+ default to 1x
+ok - the pinned list stays 2x even when moved to the top
+ok - the biggest list gets a materially larger share (148 of 2,000)
+ok - weight labels match the real tiers
+ok - imTheM0RI/vpn-sub is included (3,180 servers the app did not have, measured)
+ok - wang1680/v2ray-configs is included (1,568 servers the app did not have, measured)
+ok - a large mostly-untested list gets the middle tier regardless of its position
+ok - every lane keeps consuming the budget (200/200)
+ok - the probe stage is not limited to one batch per lane
+ok - a never-tested server ranks first
+ok - a previously-seen server ranks next
+ok - a server that failed more than 6 hours ago is retested normally
+ok - a server that just failed is ranked below everything worth testing
+ok - a fresh server always outranks a recently-failed one
+ok - the removed status map is not persisted any more
+ok - only a dotted quad counts as an address
+ok - an address survives the round trip to the geo service
+ok - a country code becomes its flag emoji
+ok - a malformed code produces no flag rather than garbage
+ok - the badge shows the code next to the flag, for fonts without emoji
+ok - no country means no badge
+ok - an IPv6 literal is recognised as an address
+ok - a bracketed IPv6 link parses to a bare IPv6 host
+ok - the config name is its site tags plus the country
+ok - the old remark is replaced, not appended to
+ok - renaming a link does not change the server it points at
+ok - the name is percent-encoded, so a space cannot truncate the link
+ok - a vmess link keeps a ps field after renaming
+ok - a vmess link's ps carries the new name
+ok - renaming a vmess link leaves every other field alone
+ok - a renamed vmess link still parses to the same server
+ok - a config with no sites and no country keeps its original link
+ok - encoding nothing produces nothing
+ok - base64 round trip: "a"
+ok - base64 round trip: "ab"
+ok - base64 round trip: "abc"
+ok - base64 round trip: "abcd"
+ok - base64 round trip: "{"k":"v"}"
+ok - base64 round trip: "unicode · 🇩🇪"
+ALL CORE TESTS PASSED (153)

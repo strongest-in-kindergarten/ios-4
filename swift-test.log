@@ -1,0 +1,152 @@
+Building for debugging...
+[0/3] Write sources
+[1/3] Write swift-version-3A3F23A7FF70ADF4.txt
+[3/5] Emitting module RayCore
+[4/5] Compiling RayCore VerifyStage.swift
+[5/7] Write Objects.LinkFileList
+[6/7] Linking RayFinderIOSPackageTests.xctest
+Build complete! (0.87s)
+Test Suite 'All tests' started at 2026-12-01 08:18:15.198
+Test Suite 'debug.xctest' started at 2026-12-01 08:18:15.199
+Test Suite 'AppStateTests' started at 2026-12-01 08:18:15.199
+Test Case 'AppStateTests.testStateRoundTripAndCorruption' started at 2026-12-01 08:18:15.199
+Test Case 'AppStateTests.testStateRoundTripAndCorruption' passed (0.006 seconds)
+Test Suite 'AppStateTests' passed at 2026-12-01 08:18:15.205
+	 Executed 1 test, with 0 failures (0 unexpected) in 0.006 (0.006) seconds
+Test Suite 'CanonicalTests' started at 2026-12-01 08:18:15.205
+Test Case 'CanonicalTests.testGuard' started at 2026-12-01 08:18:15.205
+Test Case 'CanonicalTests.testGuard' passed (0.101 seconds)
+Test Case 'CanonicalTests.testStableCanonicalAndEscape' started at 2026-12-01 08:18:15.306
+Test Case 'CanonicalTests.testStableCanonicalAndEscape' passed (0.001 seconds)
+Test Suite 'CanonicalTests' passed at 2026-12-01 08:18:15.307
+	 Executed 2 tests, with 0 failures (0 unexpected) in 0.102 (0.102) seconds
+Test Suite 'CoreAPITests' started at 2026-12-01 08:18:15.307
+Test Case 'CoreAPITests.testBatchRoutingAndPortSafety' started at 2026-12-01 08:18:15.307
+Test Case 'CoreAPITests.testBatchRoutingAndPortSafety' passed (0.0 seconds)
+Test Case 'CoreAPITests.testPingEnvelopeAndLimit' started at 2026-12-01 08:18:15.307
+Test Case 'CoreAPITests.testPingEnvelopeAndLimit' passed (0.0 seconds)
+Test Suite 'CoreAPITests' passed at 2026-12-01 08:18:15.307
+	 Executed 2 tests, with 0 failures (0 unexpected) in 0.001 (0.001) seconds
+Test Suite 'EndpointSafetyTests' started at 2026-12-01 08:18:15.307
+Test Case 'EndpointSafetyTests.testMixedOrUnresolvedDNSTreatedAsUnsafe' started at 2026-12-01 08:18:15.307
+Test Case 'EndpointSafetyTests.testMixedOrUnresolvedDNSTreatedAsUnsafe' passed (0.001 seconds)
+Test Case 'EndpointSafetyTests.testUnvettedSecondEndpointRejected' started at 2026-12-01 08:18:15.308
+Test Case 'EndpointSafetyTests.testUnvettedSecondEndpointRejected' passed (0.001 seconds)
+Test Suite 'EndpointSafetyTests' passed at 2026-12-01 08:18:15.309
+	 Executed 2 tests, with 0 failures (0 unexpected) in 0.001 (0.001) seconds
+Test Suite 'GeoTests' started at 2026-12-01 08:18:15.309
+Test Case 'GeoTests.testFailedLookupIsNotCached' started at 2026-12-01 08:18:15.309
+Test Case 'GeoTests.testFailedLookupIsNotCached' passed (0.021 seconds)
+Test Case 'GeoTests.testIPv6AndDeduplicatedCache' started at 2026-12-01 08:18:15.330
+Test Case 'GeoTests.testIPv6AndDeduplicatedCache' passed (0.011 seconds)
+Test Suite 'GeoTests' passed at 2026-12-01 08:18:15.341
+	 Executed 2 tests, with 0 failures (0 unexpected) in 0.032 (0.032) seconds
+Test Suite 'IPSafetyTests' started at 2026-12-01 08:18:15.341
+Test Case 'IPSafetyTests.testCIDRAndMappedAddress' started at 2026-12-01 08:18:15.341
+Test Case 'IPSafetyTests.testCIDRAndMappedAddress' passed (0.0 seconds)
+Test Case 'IPSafetyTests.testPrivateAndMappedAddresses' started at 2026-12-01 08:18:15.341
+Test Case 'IPSafetyTests.testPrivateAndMappedAddresses' passed (0.0 seconds)
+Test Case 'IPSafetyTests.testProvidedRealBlocklist' started at 2026-12-01 08:18:15.341
+Test Case 'IPSafetyTests.testProvidedRealBlocklist' passed (0.022 seconds)
+Test Suite 'IPSafetyTests' passed at 2026-12-01 08:18:15.363
+	 Executed 3 tests, with 0 failures (0 unexpected) in 0.022 (0.022) seconds
+Test Suite 'ModelsTests' started at 2026-12-01 08:18:15.363
+Test Case 'ModelsTests.testConfigPersistenceOmitsOldAndTransientFields' started at 2026-12-01 08:18:15.363
+Test Case 'ModelsTests.testConfigPersistenceOmitsOldAndTransientFields' passed (0.001 seconds)
+Test Case 'ModelsTests.testSettingsAndMigration' started at 2026-12-01 08:18:15.364
+Test Case 'ModelsTests.testSettingsAndMigration' passed (0.0 seconds)
+Test Case 'ModelsTests.testSitesAndWeights' started at 2026-12-01 08:18:15.364
+Test Case 'ModelsTests.testSitesAndWeights' passed (0.0 seconds)
+Test Suite 'ModelsTests' passed at 2026-12-01 08:18:15.364
+	 Executed 3 tests, with 0 failures (0 unexpected) in 0.001 (0.001) seconds
+Test Suite 'OrderingTests' started at 2026-12-01 08:18:15.364
+Test Case 'OrderingTests.testNeverTestedBeforeSeenAndCooldown' started at 2026-12-01 08:18:15.364
+Test Case 'OrderingTests.testNeverTestedBeforeSeenAndCooldown' passed (0.001 seconds)
+Test Case 'OrderingTests.testWeightedMixAndCap' started at 2026-12-01 08:18:15.365
+Test Case 'OrderingTests.testWeightedMixAndCap' passed (0.026 seconds)
+Test Suite 'OrderingTests' passed at 2026-12-01 08:18:15.391
+	 Executed 2 tests, with 0 failures (0 unexpected) in 0.027 (0.027) seconds
+Test Suite 'ParserTests' started at 2026-12-01 08:18:15.391
+Test Case 'ParserTests.testRealAndroidOracle' started at 2026-12-01 08:18:15.391
+Test Case 'ParserTests.testRealAndroidOracle' passed (0.77 seconds)
+Test Case 'ParserTests.testTransportsAndCredentials' started at 2026-12-01 08:18:16.162
+Test Case 'ParserTests.testTransportsAndCredentials' passed (0.002 seconds)
+Test Suite 'ParserTests' passed at 2026-12-01 08:18:16.164
+	 Executed 2 tests, with 0 failures (0 unexpected) in 0.772 (0.772) seconds
+Test Suite 'ProbeStageTests' started at 2026-12-01 08:18:16.164
+Test Case 'ProbeStageTests.testContinuesBeyondFirstBatch' started at 2026-12-01 08:18:16.164
+Test Case 'ProbeStageTests.testContinuesBeyondFirstBatch' passed (0.003 seconds)
+Test Case 'ProbeStageTests.testPersistenceFailurePreventsProbing' started at 2026-12-01 08:18:16.166
+Test Case 'ProbeStageTests.testPersistenceFailurePreventsProbing' passed (0.001 seconds)
+Test Case 'ProbeStageTests.testStopPreservesAliveAndDoesNotMarkUnprobed' started at 2026-12-01 08:18:16.167
+Test Case 'ProbeStageTests.testStopPreservesAliveAndDoesNotMarkUnprobed' passed (0.002 seconds)
+Test Suite 'ProbeStageTests' passed at 2026-12-01 08:18:16.169
+	 Executed 3 tests, with 0 failures (0 unexpected) in 0.006 (0.006) seconds
+Test Suite 'RealCoreTests' started at 2026-12-01 08:18:16.169
+Test Case 'RealCoreTests.testCoreRoutesToControlledLoopbackOrigin' started at 2026-12-01 08:18:16.169
+2026/12/01 08:18:16.216098 [Warning] core: Xray 26.11.9 started
+2026/12/01 08:18:16.217630 from 127.0.0.1:58034 accepted http://127.0.0.1:36999/proof [local-http-0 -> proxy-0]
+Test Case 'RealCoreTests.testCoreRoutesToControlledLoopbackOrigin' passed (0.049 seconds)
+Test Suite 'RealCoreTests' passed at 2026-12-01 08:18:16.219
+	 Executed 1 test, with 0 failures (0 unexpected) in 0.049 (0.049) seconds
+Test Suite 'RenameTests' started at 2026-12-01 08:18:16.219
+Test Case 'RenameTests.testFlagAndLimits' started at 2026-12-01 08:18:16.219
+Test Case 'RenameTests.testFlagAndLimits' passed (0.0 seconds)
+Test Case 'RenameTests.testFragmentNamesAndOriginalNeverChanges' started at 2026-12-01 08:18:16.219
+Test Case 'RenameTests.testFragmentNamesAndOriginalNeverChanges' passed (0.001 seconds)
+Test Case 'RenameTests.testMissingPSAndMislabeledVless' started at 2026-12-01 08:18:16.220
+Test Case 'RenameTests.testMissingPSAndMislabeledVless' passed (0.002 seconds)
+Test Case 'RenameTests.testVMessOtherFieldsPreservedInOrder' started at 2026-12-01 08:18:16.222
+Test Case 'RenameTests.testVMessOtherFieldsPreservedInOrder' passed (0.001 seconds)
+Test Suite 'RenameTests' passed at 2026-12-01 08:18:16.223
+	 Executed 4 tests, with 0 failures (0 unexpected) in 0.005 (0.005) seconds
+Test Suite 'SourceDownloadTests' started at 2026-12-01 08:18:16.223
+Test Case 'SourceDownloadTests.testMirrorFallbackAndWorkers' started at 2026-12-01 08:18:16.223
+Test Case 'SourceDownloadTests.testMirrorFallbackAndWorkers' passed (0.123 seconds)
+Test Case 'SourceDownloadTests.testStreamingLimit' started at 2026-12-01 08:18:16.347
+Test Case 'SourceDownloadTests.testStreamingLimit' passed (0.103 seconds)
+Test Suite 'SourceDownloadTests' passed at 2026-12-01 08:18:16.449
+	 Executed 2 tests, with 0 failures (0 unexpected) in 0.226 (0.226) seconds
+Test Suite 'SourceTextTests' started at 2026-12-01 08:18:16.449
+Test Case 'SourceTextTests.testBoundedUnwrapAndExtraction' started at 2026-12-01 08:18:16.449
+Test Case 'SourceTextTests.testBoundedUnwrapAndExtraction' passed (0.066 seconds)
+Test Case 'SourceTextTests.testMirrors' started at 2026-12-01 08:18:16.515
+Test Case 'SourceTextTests.testMirrors' passed (0.0 seconds)
+Test Suite 'SourceTextTests' passed at 2026-12-01 08:18:16.516
+	 Executed 2 tests, with 0 failures (0 unexpected) in 0.066 (0.066) seconds
+Test Suite 'VerificationTests' started at 2026-12-01 08:18:16.516
+Test Case 'VerificationTests.test204WithBodyNeverPasses' started at 2026-12-01 08:18:16.516
+Test Case 'VerificationTests.test204WithBodyNeverPasses' passed (0.0 seconds)
+Test Case 'VerificationTests.testAlternate204AndOptionalStabilityGate' started at 2026-12-01 08:18:16.516
+Test Case 'VerificationTests.testAlternate204AndOptionalStabilityGate' passed (0.001 seconds)
+Test Case 'VerificationTests.testNonFiniteTimingIsNotAcceptedAsSpeed' started at 2026-12-01 08:18:16.517
+Test Case 'VerificationTests.testNonFiniteTimingIsNotAcceptedAsSpeed' passed (0.0 seconds)
+Test Case 'VerificationTests.testSiteGateCannotBeSkipped' started at 2026-12-01 08:18:16.517
+Test Case 'VerificationTests.testSiteGateCannotBeSkipped' passed (0.0 seconds)
+Test Case 'VerificationTests.testSpeedRemeasurementAndSiteRetry' started at 2026-12-01 08:18:16.517
+Test Case 'VerificationTests.testSpeedRemeasurementAndSiteRetry' passed (0.001 seconds)
+Test Case 'VerificationTests.testSubsampleDoesNotCountAsSpeed' started at 2026-12-01 08:18:16.518
+Test Case 'VerificationTests.testSubsampleDoesNotCountAsSpeed' passed (0.0 seconds)
+Test Suite 'VerificationTests' passed at 2026-12-01 08:18:16.518
+	 Executed 6 tests, with 0 failures (0 unexpected) in 0.002 (0.002) seconds
+Test Suite 'VerifyStageTests' started at 2026-12-01 08:18:16.518
+Test Case 'VerifyStageTests.testBatchFailureFallsBackAndOnlyCompletedItemsAreCheckpointed' started at 2026-12-01 08:18:16.518
+Test Case 'VerifyStageTests.testBatchFailureFallsBackAndOnlyCompletedItemsAreCheckpointed' passed (0.002 seconds)
+Test Case 'VerifyStageTests.testBatchesAndIncrementalCheckpoints' started at 2026-12-01 08:18:16.520
+Test Case 'VerifyStageTests.testBatchesAndIncrementalCheckpoints' passed (0.003 seconds)
+Test Case 'VerifyStageTests.testCheckpointFailureStopsAfterOneStartedBatch' started at 2026-12-01 08:18:16.523
+Test Case 'VerifyStageTests.testCheckpointFailureStopsAfterOneStartedBatch' passed (0.003 seconds)
+Test Case 'VerifyStageTests.testExpiredVerificationIsNotMarkedFailed' started at 2026-12-01 08:18:16.526
+Test Case 'VerifyStageTests.testExpiredVerificationIsNotMarkedFailed' passed (0.201 seconds)
+Test Case 'VerifyStageTests.testFullCancellationNeverMarksUnfinishedAsFailed' started at 2026-12-01 08:18:16.727
+Test Case 'VerifyStageTests.testFullCancellationNeverMarksUnfinishedAsFailed' passed (0.026 seconds)
+Test Suite 'VerifyStageTests' passed at 2026-12-01 08:18:16.753
+	 Executed 5 tests, with 0 failures (0 unexpected) in 0.235 (0.235) seconds
+Test Suite 'debug.xctest' passed at 2026-12-01 08:18:16.753
+	 Executed 42 tests, with 0 failures (0 unexpected) in 1.552 (1.552) seconds
+Test Suite 'All tests' passed at 2026-12-01 08:18:16.753
+	 Executed 42 tests, with 0 failures (0 unexpected) in 1.552 (1.552) seconds
+◇ Test run started.
+↳ Testing Library Version: 6.1.2 (d6b70f9ef9eb207)
+↳ Target Platform: x86_64-unknown-linux-gnu
+✔ Test run with 0 tests passed after 0.001 seconds.

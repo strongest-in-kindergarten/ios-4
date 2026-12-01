@@ -1,0 +1,58 @@
+#if os(Linux)
+import XCTest
+import Foundation
+import Glibc
+@testable import RayCore
+private final class SharedCore: CoreInvoker {
+    let handle: UnsafeMutableRawPointer
+    let call: @convention(c) (UnsafeMutablePointer<CChar>?) -> UnsafeMutablePointer<CChar>?
+    let release: @convention(c) (UnsafeMutablePointer<CChar>?) -> Void
+    init(_ path: String) throws {
+        guard let h = dlopen(path, RTLD_NOW | RTLD_LOCAL), let a = dlsym(h, "CGoInvoke"), let b = dlsym(h, "CGoFree") else { throw CoreError.message("Could not load libXray symbols") }
+        handle = h; call = unsafeBitCast(a, to: (@convention(c) (UnsafeMutablePointer<CChar>?) -> UnsafeMutablePointer<CChar>?).self)
+        release = unsafeBitCast(b, to: (@convention(c) (UnsafeMutablePointer<CChar>?) -> Void).self)
+    }
+    func invoke(_ requestJSON: String) throws -> String {
+        var request = Array(requestJSON.utf8CString)
+        guard let response = call(&request) else { throw CoreError.message("Empty core response") }
+        defer { release(response) }
+        return String(cString: response)
+    }
+}
+final class RealCoreTests: XCTestCase {
+    func testCoreRoutesToControlledLoopbackOrigin() throws {
+        guard let path = ProcessInfo.processInfo.environment["RAYFINDER_LIBXRAY_PATH"] else { throw XCTSkip("Real Linux libXray not configured") }
+        let core = try SharedCore(path); XCTAssertFalse(try CoreAPI.version(core).isEmpty)
+        let server = Process(); server.executableURL = URL(fileURLWithPath: "/usr/bin/python3")
+        server.arguments = ["-u", "-c", """
+from http.server import HTTPServer, BaseHTTPRequestHandler
+class H(BaseHTTPRequestHandler):
+ def do_GET(self):
+  self.send_response(204); self.send_header('Content-Length','0'); self.end_headers()
+ def log_message(self,*args): pass
+s=HTTPServer(('127.0.0.1',0),H); print(s.server_port,flush=True); s.handle_request()
+"""]
+        let pipe = Pipe(); server.standardOutput = pipe; try server.run(); defer { if server.isRunning { server.terminate() } }
+        var line = Data()
+        while line.count < 16 { let byte = pipe.fileHandleForReading.readData(ofLength: 1); if byte.isEmpty || byte == Data([10]) { break }; line.append(byte) }
+        let origin = try XCTUnwrap(Int(String(decoding: line, as: UTF8.self)))
+        let port = try XCTUnwrap(CoreAPI.freePorts(core, count: 1).first)
+        try CoreAPI.start(core, outbounds: [["protocol":"freedom"]], ports: [port]); defer { try? CoreAPI.stop(core) }
+        let deadline = Date().addingTimeInterval(5); var client: Int32 = -1
+        while Date() < deadline {
+            let fd = socket(AF_INET, Int32(SOCK_STREAM.rawValue), 0)
+            var addr = sockaddr_in(); addr.sin_family = sa_family_t(AF_INET); addr.sin_port = UInt16(port).bigEndian; addr.sin_addr = in_addr(s_addr: UInt32(INADDR_LOOPBACK).bigEndian)
+            let connected = withUnsafePointer(to: &addr) { $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { connect(fd, $0, socklen_t(MemoryLayout<sockaddr_in>.size)) } }
+            if connected == 0 { client = fd; break }; close(fd); usleep(100000)
+        }
+        XCTAssertGreaterThanOrEqual(client, 0); guard client >= 0 else { return }; defer { close(client) }
+        var timeout = timeval(tv_sec: 5, tv_usec: 0); _ = setsockopt(client, SOL_SOCKET, SO_RCVTIMEO, &timeout, socklen_t(MemoryLayout<timeval>.size))
+        let request = "GET http://127.0.0.1:\(origin)/proof HTTP/1.1\r\nHost: 127.0.0.1:\(origin)\r\nConnection: close\r\n\r\n"
+        XCTAssertEqual(request.withCString { send(client, $0, strlen($0), 0) }, request.utf8.count)
+        var data = Data(), buf = [UInt8](repeating: 0, count: 1024)
+        while true { let n = recv(client, &buf, buf.count, 0); if n <= 0 { break }; data.append(contentsOf: buf.prefix(n)); if data.count > 4096 { break } }
+        let text = String(decoding: data, as: UTF8.self)
+        XCTAssertTrue(text.contains(" 204 "), text); XCTAssertEqual(text.components(separatedBy: "\r\n\r\n").dropFirst().joined(), "")
+    }
+}
+#endif
