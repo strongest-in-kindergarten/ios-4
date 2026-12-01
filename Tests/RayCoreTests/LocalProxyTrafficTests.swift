@@ -48,3 +48,32 @@ extension LocalProxyTrafficTests {
         XCTAssertNil(result)
     }
 }
+extension LocalProxyTrafficTests {
+    func testRaw204DeadlineIncludesWorkerQueueDelay() async throws {
+        let queue = DispatchQueue(label: "test.raw204.blocked")
+        let release = DispatchSemaphore(value: 0), started = DispatchSemaphore(value: 0)
+        queue.async { started.signal(); release.wait() }
+        XCTAssertEqual(started.wait(timeout: .now() + 2), .success)
+        defer { release.signal() }
+        let start = ProcessInfo.processInfo.systemUptime
+        let response = await RawHTTP204.fetch(URL(string: "http://example.com/proof")!, port: 32123, timeout: 0.15, workQueue: queue)
+        let elapsed = ProcessInfo.processInfo.systemUptime - start
+        XCTAssertNil(response)
+        XCTAssertGreaterThanOrEqual(elapsed, 0.1)
+        XCTAssertLessThan(elapsed, 1, "A queued worker must not postpone completion until it starts")
+    }
+    func testRaw204CancellationCompletesWhileWorkerIsQueued() async throws {
+        let queue = DispatchQueue(label: "test.raw204.cancelled")
+        let release = DispatchSemaphore(value: 0), started = DispatchSemaphore(value: 0)
+        queue.async { started.signal(); release.wait() }
+        XCTAssertEqual(started.wait(timeout: .now() + 2), .success)
+        defer { release.signal() }
+        let task = Task { await RawHTTP204.fetch(URL(string: "http://example.com/proof")!, port: 32123, timeout: 5, workQueue: queue) }
+        try await Task.sleep(nanoseconds: 50_000_000)
+        let start = ProcessInfo.processInfo.systemUptime
+        task.cancel()
+        let response = await task.value
+        XCTAssertNil(response)
+        XCTAssertLessThan(ProcessInfo.processInfo.systemUptime - start, 1)
+    }
+}

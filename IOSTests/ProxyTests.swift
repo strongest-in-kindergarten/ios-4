@@ -117,6 +117,29 @@ private final class RawEvents {
     var recorded: [RawHTTP204.Event] { lock.lock(); defer { lock.unlock() }; return events }
 }
 final class ProxyTests: XCTestCase {
+    func testRaw204DeadlineIncludesWorkerQueueDelay() async throws {
+        let queue = DispatchQueue(label: "test.raw204.blocked"), release = DispatchSemaphore(value: 0), started = DispatchSemaphore(value: 0)
+        queue.async { started.signal(); release.wait() }
+        XCTAssertEqual(started.wait(timeout: .now() + 2), .success)
+        defer { release.signal() }
+        let start = ProcessInfo.processInfo.systemUptime
+        let result = await RawHTTP204.fetch(URL(string: "http://example.com/proof")!, port: 32123, timeout: 0.15, workQueue: queue)
+        XCTAssertNil(result)
+        XCTAssertLessThan(ProcessInfo.processInfo.systemUptime - start, 2, "Blocked work queue extended the deadline")
+    }
+    func testRaw204CancellationIncludesWorkerQueueDelay() async throws {
+        let queue = DispatchQueue(label: "test.raw204.cancelled"), release = DispatchSemaphore(value: 0), started = DispatchSemaphore(value: 0)
+        queue.async { started.signal(); release.wait() }
+        XCTAssertEqual(started.wait(timeout: .now() + 2), .success)
+        defer { release.signal() }
+        let task = Task { await RawHTTP204.fetch(URL(string: "http://example.com/proof")!, port: 32123, timeout: 5, workQueue: queue) }
+        try await Task.sleep(nanoseconds: 50_000_000)
+        let start = ProcessInfo.processInfo.systemUptime
+        task.cancel()
+        let result = await task.value
+        XCTAssertNil(result)
+        XCTAssertLessThan(ProcessInfo.processInfo.systemUptime - start, 2, "Blocked work queue delayed cancellation")
+    }
     func testURLSessionThroughActualXrayToLocalOrigin() async throws {
         let core = AppleXray(); XCTAssertFalse(try CoreAPI.version(core).isEmpty)
         let body = "RAYFINDER_REAL_ORIGIN", done = expectation(description: "origin reached")
