@@ -173,6 +173,9 @@ private struct SettingsView: View {
                     Stepper("Minimum speed: \(settings.minSpeedKbps) kbps", value: $settings.minSpeedKbps, in: 50...5000, step: 50)
                     Stepper("Required sites: \(settings.minSitesOk)", value: $settings.minSitesOk, in: 1...max(1, settings.sites.count))
                     Toggle("Optional HTTPS stability check", isOn: $settings.requireStability)
+                    if settings.requireStability {
+                        Text("Experimental: this check requires a clean TLS close and may reject every result with some servers. No verification gates are bypassed.").font(.caption).foregroundStyle(.orange)
+                    }
                     Text("This check currently fails closed and rejects all candidates when enabled.").font(.caption).foregroundStyle(.orange)
                 }
                 Section("Safety") {

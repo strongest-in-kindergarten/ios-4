@@ -192,6 +192,7 @@ final class ProxyTests: XCTestCase {
         XCTAssertNil(body, "A delayed illegal body must be detected")
     }
     func testProductionHTTPS204UsesSystemTrustThroughActualXray() async throws {
+        guard ProcessInfo.processInfo.environment["RAYFINDER_LIVE_HTTPS204_TEST"] == "1" else { throw XCTSkip("Opt-in public HTTPS 204 compatibility test") }
         let core = AppleXray(), port = try XCTUnwrap(CoreAPI.freePorts(core, count: 1).first)
         let xray = try CoreAPI.proxyConfig(outbounds: [["protocol":"freedom"]], ports: [port])
         _ = try CoreAPI.call(core, method: "runXray", payload: ["xrayJson": try Canonical.stringify(xray)])
