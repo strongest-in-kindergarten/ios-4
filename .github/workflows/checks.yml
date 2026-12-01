@@ -1,0 +1,51 @@
+name: RayFinder iOS checks
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  swift-core:
+    runs-on: macos-15
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Test Swift core
+        run: |
+          set -o pipefail
+          swift --version
+          swift test 2>&1 | tee swift-core.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: swift-core-log
+          path: swift-core.log
+          if-no-files-found: warn
+  ios-proxy:
+    needs: swift-core
+    runs-on: macos-15
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install XcodeGen
+        run: command -v xcodegen || brew install xcodegen
+      - name: Install official pinned libXray and generate project
+        run: bash Scripts/setup-ios.sh
+      - name: Run iOS simulator local proxy tests
+        run: |
+          set -o pipefail
+          python3 TestSupport/https-origin.py > "$RUNNER_TEMP/https-origin.log" 2>&1 &
+          ORIGIN_PID=$!
+          trap 'kill "$ORIGIN_PID" 2>/dev/null || true' EXIT
+          DEVICE=$(xcrun simctl list devices available -j | python3 -c 'import json,sys; d=json.load(sys.stdin); print(next(x["udid"] for k,v in d["devices"].items() if "iOS" in k for x in v if "iPhone" in x["name"]))')
+          xcodebuild test -project RayFinderIOS.xcodeproj -scheme RayFinderIOS -destination "platform=iOS Simulator,id=$DEVICE" -resultBundlePath "$RUNNER_TEMP/RayFinder.xcresult" CODE_SIGNING_ALLOWED=NO 2>&1 | tee "$RUNNER_TEMP/ios-proxy.log"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ios-proxy-logs
+          path: |
+            ${{ runner.temp }}/ios-proxy.log
+            ${{ runner.temp }}/https-origin.log
+            ${{ runner.temp }}/RayFinder.xcresult
+          if-no-files-found: warn
